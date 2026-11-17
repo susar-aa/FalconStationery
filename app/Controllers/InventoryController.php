@@ -31,6 +31,32 @@ class InventoryController extends Controller {
     }
 
     /**
+     * Generates the next sequential unique GRN number (5-digit padded)
+     */
+    private function generateNextGRNNumber() {
+        $this->db->query("SELECT id, grn_number FROM goods_receipt_notes ORDER BY id DESC LIMIT 1");
+        $lastRow = $this->db->single();
+        if ($lastRow && is_numeric($lastRow->grn_number)) {
+            $nextNum = intval($lastRow->grn_number) + 1;
+        } elseif ($lastRow && !empty($lastRow->id)) {
+            $nextNum = intval($lastRow->id) + 1;
+        } else {
+            $nextNum = 1;
+        }
+
+        do {
+            $candidate = str_pad((string)$nextNum, 5, '0', STR_PAD_LEFT);
+            $this->db->query("SELECT id FROM goods_receipt_notes WHERE grn_number = :num LIMIT 1");
+            $this->db->bind(':num', $candidate);
+            if ($this->db->single()) {
+                $nextNum++;
+            } else {
+                return $candidate;
+            }
+        } while (true);
+    }
+
+    /**
      * Map complex database and system errors to clean, human-readable feedback.
      */
     private function mapDatabaseError(Throwable $e) {
@@ -1006,7 +1032,9 @@ class InventoryController extends Controller {
             // 1. Process variation images before full sanitization
             $rawVarsJson = isset($_POST['variations_json']) ? html_entity_decode(trim($_POST['variations_json']), ENT_QUOTES, 'UTF-8') : '[]';
             $variationsParsed = json_decode($rawVarsJson, true);
+            $openingVariations = [];
             if (is_array($variationsParsed)) {
+                $openingVariations = $variationsParsed;
                 foreach ($variationsParsed as &$var) {
                     if (!empty($var['image_base64'])) {
                         $base64 = html_entity_decode($var['image_base64'], ENT_QUOTES, 'UTF-8');
@@ -1029,7 +1057,12 @@ class InventoryController extends Controller {
                         }
                         unset($var['image_base64']);
                     }
+                    // For initial insertion into item_variation_options, stock starts at 0.
+                    // The opening stock is received and recorded atomically via GRN approval.
+                    $var['qty'] = 0;
+                    $var['quantity_on_hand'] = 0;
                 }
+                unset($var);
                 $processedVarsJson = json_encode($variationsParsed);
             } else {
                 $processedVarsJson = '[]';
@@ -1072,7 +1105,7 @@ class InventoryController extends Controller {
             }
             $additionalImagesJson = json_encode($additionalImagePaths);
 
-            $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+            $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: ($_POST ?? []);
 
             // Save locally uploaded photo (supports standard multipart file or client-side base64)
             $imagePath = '';
@@ -1152,23 +1185,149 @@ class InventoryController extends Controller {
                 'sample_code' => html_entity_decode(trim($_POST['sample_code'] ?? ''), ENT_QUOTES, 'UTF-8')
             ];
 
+            // Calculate opening stock quantities
+            $hasVariations = !empty($openingVariations);
+            $totalVarOpeningQty = 0;
+            if ($hasVariations) {
+                foreach ($openingVariations as $v) {
+                    $vQty = isset($v['qty']) ? max(0, floatval($v['qty'])) : 0;
+                    $totalVarOpeningQty += $vQty;
+                }
+            }
+            $simpleOpeningStock = isset($_POST['opening_stock']) ? max(0, floatval($_POST['opening_stock'])) : 0;
+            $totalOpeningStock = $hasVariations ? $totalVarOpeningQty : $simpleOpeningStock;
+
+            // Validate supplier requirement if opening stock is entered (strictly follows existing Add Stock / GRN rules)
+            if ($totalOpeningStock > 0 && empty($vendorId)) {
+                $friendlyError = "Validation Error: Please select a primary supplier to receive opening stock into inventory.";
+                if (isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') {
+                    http_response_code(422);
+                    echo $friendlyError;
+                    exit;
+                } else {
+                    die($friendlyError);
+                }
+            }
+
+            $this->db->beginTransaction();
             try {
                 if ($this->itemModel->addItem($data)) {
                     $newItemId = $this->db->lastInsertId();
-                    if ($newItemId) {
-                        $supplierIds = isset($_POST['supplier_ids']) && is_array($_POST['supplier_ids']) ? $_POST['supplier_ids'] : [];
-                        if ($vendorId && !in_array($vendorId, $supplierIds)) {
-                            $supplierIds[] = $vendorId;
+                    if (!$newItemId) {
+                        $createdItem = $this->itemModel->getItemByCode($data['item_code']);
+                        $newItemId = $createdItem ? $createdItem->id : null;
+                    }
+                    if (!$newItemId) {
+                        throw new Exception("Failed to retrieve newly created product ID.");
+                    }
+
+                    $supplierIds = isset($_POST['supplier_ids']) && is_array($_POST['supplier_ids']) ? $_POST['supplier_ids'] : [];
+                    if ($vendorId && !in_array($vendorId, $supplierIds)) {
+                        $supplierIds[] = $vendorId;
+                    }
+                    $this->itemModel->syncItemSuppliers($newItemId, $supplierIds, $vendorId);
+                    if (!empty($imagePath)) {
+                        $this->syncItemImagesTable($newItemId, $imagePath);
+                    }
+
+                    // Process Opening Stock Receipt via existing GRN workflow
+                    $grnNumber = null;
+                    if ($totalOpeningStock > 0) {
+                        $grnModel = $this->model('GRN');
+
+                        $grnItems = [];
+                        if ($hasVariations) {
+                            $this->db->query("
+                                SELECT ivo.id, ivo.sku, vv.value_name 
+                                FROM item_variation_options ivo 
+                                LEFT JOIN variation_values vv ON ivo.variation_value_id = vv.id 
+                                WHERE ivo.item_id = :iid
+                            ");
+                            $this->db->bind(':iid', $newItemId);
+                            $insertedOptions = $this->db->resultSet() ?: [];
+                            $optBySku = [];
+                            $optByVal = [];
+                            foreach ($insertedOptions as $io) {
+                                if (!empty($io->sku)) $optBySku[$io->sku] = $io->id;
+                                if (!empty($io->value_name)) $optByVal[$io->value_name] = $io->id;
+                            }
+
+                            foreach ($openingVariations as $idx => $v) {
+                                $qty = isset($v['qty']) ? max(0, floatval($v['qty'])) : 0;
+                                if ($qty <= 0) continue;
+
+                                $attrName = $v['attribute'] ?? $v['value'] ?? $v['value_name'] ?? '';
+                                $sku = $v['sku'] ?? '';
+                                $varOptId = $optBySku[$sku] ?? ($optByVal[$attrName] ?? ($insertedOptions[$idx]->id ?? null));
+
+                                $unitCost = floatval($v['cost_price'] ?? ($v['cost'] ?? $data['cost_price']));
+                                $sellPrice = floatval($v['price'] ?? $data['selling_price']);
+                                $wholePrice = floatval($v['wholesale_price'] ?? $data['wholesale_price']);
+                                $retMargin = floatval($v['retail_margin'] ?? $data['retail_margin']);
+                                $wholeMargin = floatval($v['wholesale_margin'] ?? $data['wholesale_margin']);
+
+                                $grnItems[] = [
+                                    'item_id' => $newItemId,
+                                    'var_opt_id' => $varOptId,
+                                    'desc' => $data['name'] . ($attrName ? ' - ' . $attrName : '') . ' (Opening Stock)',
+                                    'qty' => $qty,
+                                    'price' => $unitCost, // stored as unit_cost in grn_items
+                                    'selling_price' => $sellPrice,
+                                    'wholesale_price' => $wholePrice,
+                                    'retail_margin' => $retMargin,
+                                    'wholesale_margin' => $wholeMargin
+                                ];
+                            }
+                        } else {
+                            $unitCost = floatval($data['cost_price']);
+                            $grnItems[] = [
+                                'item_id' => $newItemId,
+                                'var_opt_id' => null,
+                                'desc' => $data['name'] . ' (Opening Stock)',
+                                'qty' => $simpleOpeningStock,
+                                'price' => $unitCost, // stored as unit_cost in grn_items
+                                'selling_price' => floatval($data['selling_price']),
+                                'wholesale_price' => floatval($data['wholesale_price']),
+                                'retail_margin' => floatval($data['retail_margin']),
+                                'wholesale_margin' => floatval($data['wholesale_margin'])
+                            ];
                         }
-                        $this->itemModel->syncItemSuppliers($newItemId, $supplierIds, $vendorId);
-                        if (!empty($imagePath)) {
-                            $this->syncItemImagesTable($newItemId, $imagePath);
+
+                        if (!empty($grnItems)) {
+                            $grnNumber = $this->generateNextGRNNumber();
+
+                            $grnData = [
+                                'vendor_id' => $vendorId,
+                                'po_id' => null,
+                                'grn_number' => $grnNumber,
+                                'receipt_number' => 'OPENING-' . $data['item_code'],
+                                'grn_date' => date('Y-m-d'),
+                                'notes' => 'Opening Stock on creation of product: ' . $data['name'] . ' (SKU: ' . $data['item_code'] . ')'
+                            ];
+
+                            $currentUserId = $_SESSION['user_id'] ?? 1;
+                            $grnId = $grnModel->createGRN($grnData, $grnItems, $currentUserId);
+                            if (!$grnId) {
+                                throw new Exception("Database Error: Failed to create goods receipt note for opening stock.");
+                            }
+
+                            if (!$grnModel->approveGRN($grnId, $currentUserId)) {
+                                throw new Exception("Database Error: Failed to approve goods receipt note for opening stock.");
+                            }
+
+                            // Link item to supplier with unit cost
+                            $firstCost = !empty($grnItems[0]['price']) ? $grnItems[0]['price'] : floatval($data['cost_price']);
+                            $this->itemModel->linkItemToSupplier($newItemId, $vendorId, $firstCost);
+                            $this->logActivity('GRN Approved', 'Inventory', "Opening Stock GRN '{$grnNumber}' approved and stock updated for product '{$data['name']}'.", $grnId, null, null);
                         }
                     }
+
                     $this->logActivity('Product Created', 'Inventory', "Product '{$data['name']}' (Code: {$data['item_code']}) created successfully.", $newItemId, null, $data);
                     
                     // Auto-regenerate product sample codes sequentially by category name ASC and product id ASC
                     $this->itemModel->regenerateSampleCodes();
+
+                    $this->db->commit();
 
                     // Check if facebook sharing was requested
                     if (isset($_POST['share_facebook']) && $_POST['share_facebook'] == '1') {
@@ -1179,7 +1338,11 @@ class InventoryController extends Controller {
                             $_SESSION['flash_success'] = "Product created successfully, but Facebook Page auto-posting failed. Please check your credentials in Settings.";
                         }
                     } else {
-                        $_SESSION['flash_success'] = "Product created successfully!";
+                        $successMsg = "Product created successfully!";
+                        if ($totalOpeningStock > 0 && $grnNumber) {
+                            $successMsg = "Product created successfully with opening stock of {$totalOpeningStock} units recorded via GRN #{$grnNumber}!";
+                        }
+                        $_SESSION['flash_success'] = $successMsg;
                     }
                     
                     header('Location: ' . APP_URL . '/inventory');
@@ -1188,6 +1351,9 @@ class InventoryController extends Controller {
                     throw new Exception("The database query failed to execute.");
                 }
             } catch (Throwable $e) {
+                if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
                 $friendlyError = $this->mapDatabaseError($e);
                 if (isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') {
                     http_response_code(500);
@@ -1255,6 +1421,7 @@ class InventoryController extends Controller {
                         unset($var['image_base64']);
                     }
                 }
+                unset($var);
                 $processedVarsJson = json_encode($variationsParsed);
             } else {
                 $processedVarsJson = '[]';
@@ -1297,7 +1464,7 @@ class InventoryController extends Controller {
             }
             $additionalImagesJson = json_encode($additionalImagePaths);
 
-            $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+            $_POST = filter_input_array(INPUT_POST, FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: ($_POST ?? []);
 
             $existingItem = $this->itemModel->getItemById($id);
             $imagePath = $existingItem->image_path ?? '';

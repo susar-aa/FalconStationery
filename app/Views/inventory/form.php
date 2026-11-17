@@ -472,7 +472,7 @@ if (!function_exists('erp_safe_json_encode')) {
                                 <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2">
                                     <i class="fa-solid fa-wallet text-slate-500"></i> Base Pricing & Profit Margins
                                 </h3>
-                                <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                                <div class="grid grid-cols-2 sm:grid-cols-6 gap-3">
                                     <div>
                                         <label>Cost (LKR)</label>
                                         <input type="number" step="0.01" name="cost_price" id="costPriceInput" value="<?php echo htmlspecialchars($cost_price); ?>" oninput="calculateMarkupProfit()" placeholder="0.00"
@@ -498,6 +498,19 @@ if (!function_exists('erp_safe_json_encode')) {
                                         <input type="number" step="0.01" name="wholesale_price" id="wholesalePriceInput" value="<?php echo htmlspecialchars($wholesale_price); ?>" oninput="calculateMarginFromPrice('wholesale')" placeholder="0.00"
                                                class="font-mono font-bold wholesale-input" required>
                                     </div>
+                                    <?php if (!$is_edit): ?>
+                                    <div>
+                                        <label class="text-emerald-700 font-semibold"><i class="fa-solid fa-boxes-stacked mr-1"></i> Opening Stock</label>
+                                        <input type="number" step="1" min="0" name="opening_stock" id="openingStockInput" value="0" placeholder="0"
+                                               class="font-mono font-bold text-emerald-800 bg-emerald-50/50 border-emerald-300 focus:border-emerald-500">
+                                    </div>
+                                    <?php else: ?>
+                                    <div>
+                                        <label class="text-slate-500 font-semibold"><i class="fa-solid fa-boxes-stacked mr-1"></i> Current Stock</label>
+                                        <input type="text" value="<?php echo htmlspecialchars($item->quantity_on_hand ?? '0'); ?>" disabled
+                                               class="font-mono font-bold bg-slate-100 text-slate-500 cursor-not-allowed">
+                                    </div>
+                                    <?php endif; ?>
                                 </div>
                             </div>
                         </div>
@@ -513,7 +526,11 @@ if (!function_exists('erp_safe_json_encode')) {
                         <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
                             <i class="fa-solid fa-diagram-project text-slate-500"></i> Attributes & Variations
                         </h3>
+                        <?php if (!$is_edit): ?>
+                        <span class="text-[10px] text-emerald-600 font-semibold"><i class="fa-solid fa-circle-info"></i> Enter opening stock per variation option if available</span>
+                        <?php else: ?>
                         <span class="text-[10px] text-slate-400 italic">No stock inputs required (Managed via transactions)</span>
+                        <?php endif; ?>
                     </div>
 
                     <!-- Builder shelf -->
@@ -556,17 +573,20 @@ if (!function_exists('erp_safe_json_encode')) {
                                     <th class="py-2.5 px-2 w-[8%]">Option</th>
                                     <th class="py-2.5 px-2 w-[6%] text-center">Image</th>
                                     <th class="py-2.5 px-2 w-[14%]">SKU *</th>
-                                    <th class="py-2.5 px-2 w-[12%] text-right">Cost</th>
-                                    <th class="py-2.5 px-2 w-[12%] text-right">Retail Marg.</th>
-                                    <th class="py-2.5 px-2 w-[14%] text-right">Retail Price</th>
-                                    <th class="py-2.5 px-2 w-[12%] text-right">B2B Marg.</th>
-                                    <th class="py-2.5 px-2 w-[14%] text-right">B2B Price</th>
-                                    <th class="py-2.5 px-2 w-[8%] text-right"></th>
+                                    <th class="py-2.5 px-2 w-[11%] text-right">Cost</th>
+                                    <th class="py-2.5 px-2 w-[10%] text-right">Retail Marg.</th>
+                                    <th class="py-2.5 px-2 w-[12%] text-right">Retail Price</th>
+                                    <th class="py-2.5 px-2 w-[10%] text-right">B2B Marg.</th>
+                                    <th class="py-2.5 px-2 w-[12%] text-right">B2B Price</th>
+                                    <?php if (!$is_edit): ?>
+                                    <th class="py-2.5 px-2 w-[11%] text-right text-emerald-700">Opening Qty</th>
+                                    <?php endif; ?>
+                                    <th class="py-2.5 px-2 w-[6%] text-right"></th>
                                 </tr>
                             </thead>
                             <tbody id="variationsTableBody" class="divide-y divide-slate-200">
                                 <tr id="noVariationsRow">
-                                    <td colspan="9" class="py-6 text-center text-slate-400 empty-table-msg">No variations created. Simple standard product.</td>
+                                    <td colspan="<?php echo $is_edit ? '9' : '10'; ?>" class="py-6 text-center text-slate-400 empty-table-msg">No variations created. Simple standard product.</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -588,6 +608,8 @@ if (!function_exists('erp_safe_json_encode')) {
 
     <!-- Client side dynamic compressor, calculators, variations serializer scripts -->
     <script>
+        const isEditMode = <?php echo $is_edit ? 'true' : 'false'; ?>;
+
         function updatePrimarySupplierBadge() {
             const primarySelect = document.getElementById('mainVendorSelect');
             if (!primarySelect) return;
@@ -1217,6 +1239,11 @@ if (!function_exists('erp_safe_json_encode')) {
                 <td class="py-2 px-1 text-right">
                     <input type="number" step="0.01" id="var-wholesale-price-${index}" value="${rowData.wholesale_price}" oninput="updateVariationValue(${index}, 'wholesale_price', this.value); calculateVarMarginFromPrice(${index}, 'wholesale');" placeholder="0.00" class="w-full bg-purple-50/20 border border-purple-200 rounded-lg px-1.5 py-1 text-xs font-mono text-right text-purple-900 focus:border-purple-500 focus:ring-0 focus:outline-none font-bold">
                 </td>
+                ${!isEditMode ? `
+                <td class="py-2 px-1 text-right">
+                    <input type="number" step="1" min="0" id="var-qty-${index}" value="${rowData.qty || 0}" oninput="updateVariationValue(${index}, 'qty', this.value); updateVariationValue(${index}, 'quantity_on_hand', this.value);" placeholder="0" class="w-full bg-emerald-50/50 border border-emerald-200 rounded-lg px-1.5 py-1 text-xs font-mono font-bold text-emerald-800 text-right focus:border-emerald-500 focus:ring-0 focus:outline-none">
+                </td>
+                ` : ''}
                 <td class="py-2 px-1 text-right">
                     <button type="button" onclick="removeVariationRow(${index})" class="p-1 bg-red-50 hover:bg-red-100 text-red-650 border border-red-100 rounded-lg transition-colors cursor-pointer text-xs"><i class="fa-solid fa-trash-can"></i></button>
                 </td>
