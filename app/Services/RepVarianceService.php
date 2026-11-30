@@ -312,6 +312,8 @@ class RepVarianceService {
                     $db->bind(':id', $invId);
                     $db->execute();
 
+                    $this->syncInvoicePaymentStatus($db, $invId, $grandTotal);
+
                     $jid = $invRow->journal_entry_id;
                     if ($jid) {
                         $db->query("SELECT status, reference FROM journal_entries WHERE id = :jid");
@@ -694,6 +696,8 @@ class RepVarianceService {
                     $db->bind(':id', $invoice->id);
                     $db->execute();
 
+                    $this->syncInvoicePaymentStatus($db, $invoice->id, $grandTotal);
+
                     $jid = $invRow->journal_entry_id;
                     if ($jid) {
                         $db->query("SELECT status, reference FROM journal_entries WHERE id = :jid");
@@ -782,5 +786,37 @@ class RepVarianceService {
         $db->bind(':choice', $pricingChoice);
         $db->bind(':id', $subId);
         $db->execute();
+    }
+
+    /**
+     * Re-evaluate invoice payment status after invoice total changes without altering allocations.
+     */
+    private function syncInvoicePaymentStatus($db, int $invoiceId, float $grandTotal): void {
+        $db->query("SELECT status FROM invoices WHERE id = :id LIMIT 1");
+        $db->bind(':id', $invoiceId);
+        $inv = $db->single();
+        if (!$inv || in_array($inv->status ?? '', ['Voided', 'Cancelled'], true)) {
+            return;
+        }
+
+        $db->query("SELECT COALESCE(SUM(amount), 0) as paid_sum FROM customer_payment_allocations WHERE invoice_id = :iid AND is_reversed = 0");
+        $db->bind(':iid', $invoiceId);
+        $allocRow = $db->single();
+        $paidSum = $allocRow ? floatval($allocRow->paid_sum) : 0.0;
+
+        if ($grandTotal > 0 && $paidSum >= $grandTotal - 0.01) {
+            $newStatus = 'Paid';
+        } elseif ($paidSum > 0.01) {
+            $newStatus = 'Partially Paid';
+        } else {
+            $newStatus = 'Unpaid';
+        }
+
+        if ($inv->status !== $newStatus) {
+            $db->query("UPDATE invoices SET status = :st WHERE id = :id");
+            $db->bind(':st', $newStatus);
+            $db->bind(':id', $invoiceId);
+            $db->execute();
+        }
     }
 }

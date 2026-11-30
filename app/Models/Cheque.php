@@ -628,9 +628,24 @@ class Cheque {
                     $this->db->execute();
 
                     foreach ($allocs as $a) {
-                        $this->db->query("UPDATE invoices SET status = 'Unpaid' WHERE id = :id");
+                        $this->db->query("
+                            SELECT i.status,
+                                   (i.total_amount - COALESCE(CASE WHEN i.global_discount_type = '%' THEN (i.total_amount * i.global_discount_val / 100) ELSE i.global_discount_val END, 0) + COALESCE(i.tax_amount, 0)) as grand_total,
+                                   COALESCE((SELECT SUM(cpa.amount) FROM customer_payment_allocations cpa WHERE cpa.invoice_id = i.id AND cpa.is_reversed = 0), 0) as paid_sum
+                            FROM invoices i
+                            WHERE i.id = :id LIMIT 1
+                        ");
                         $this->db->bind(':id', intval($a->invoice_id));
-                        $this->db->execute();
+                        $invCheck = $this->db->single();
+                        if ($invCheck && !in_array($invCheck->status ?? '', ['Voided', 'Cancelled'], true)) {
+                            $gTotal = floatval($invCheck->grand_total);
+                            $pSum = floatval($invCheck->paid_sum);
+                            $newSt = ($gTotal > 0 && $pSum >= $gTotal - 0.01) ? 'Paid' : (($pSum > 0.01) ? 'Partially Paid' : 'Unpaid');
+                            $this->db->query("UPDATE invoices SET status = :st WHERE id = :id");
+                            $this->db->bind(':st', $newSt);
+                            $this->db->bind(':id', intval($a->invoice_id));
+                            $this->db->execute();
+                        }
                     }
                 }
             } elseif ($chk->vendor_id || $chk->service_provider_id || $chk->supplier_payment_id) {

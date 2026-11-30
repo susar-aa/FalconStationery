@@ -468,7 +468,18 @@ class Customer {
             JOIN journal_entries je ON t.journal_entry_id = je.id
             JOIN chart_of_accounts coa ON t.account_id = coa.id
             LEFT JOIN customer_payments cp ON cp.journal_entry_id = je.id
-            WHERE (COALESCE(t.entity_type, je.entity_type) = 'Customer') AND (COALESCE(t.entity_id, je.entity_id) = :c7) AND je.status = 'Posted' AND coa.account_code = '1200' AND cp.id IS NULL
+            LEFT JOIN invoices inv_je ON inv_je.journal_entry_id = je.id
+            LEFT JOIN credit_notes cn_je ON cn_je.journal_entry_id = je.id
+            WHERE (COALESCE(t.entity_type, je.entity_type) = 'Customer')
+              AND (COALESCE(t.entity_id, je.entity_id) = :c7)
+              AND je.status = 'Posted'
+              AND coa.account_code = '1200'
+              AND cp.id IS NULL
+              AND inv_je.id IS NULL
+              AND cn_je.id IS NULL
+              AND je.reference NOT LIKE 'INV-%'
+              AND je.reference NOT LIKE 'CN-%'
+              AND je.reference NOT LIKE 'MRN-%'
             ORDER BY date ASC, created_at ASC
         ";
         $this->db->query($sql);

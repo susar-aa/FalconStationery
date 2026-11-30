@@ -735,6 +735,29 @@ class Invoice {
             $this->db->bind(':id', $invoiceId);
             $this->db->execute();
 
+            // Re-evaluate invoice payment status based on existing active allocations vs revised grand total
+            if (!in_array($oldInvoice->status ?? '', ['Voided', 'Cancelled'], true)) {
+                $this->db->query("SELECT COALESCE(SUM(amount), 0) as paid_sum FROM customer_payment_allocations WHERE invoice_id = :iid AND is_reversed = 0");
+                $this->db->bind(':iid', $invoiceId);
+                $allocRow = $this->db->single();
+                $paidSum = $allocRow ? floatval($allocRow->paid_sum) : 0.0;
+                $revisedGrand = round($netGrandTotal, 2);
+
+                if ($revisedGrand > 0 && $paidSum >= $revisedGrand - 0.01) {
+                    $revisedStatus = 'Paid';
+                } elseif ($paidSum > 0.01) {
+                    $revisedStatus = 'Partially Paid';
+                } else {
+                    $revisedStatus = 'Unpaid';
+                }
+                if (($oldInvoice->status ?? '') !== $revisedStatus) {
+                    $this->db->query("UPDATE invoices SET status = :st WHERE id = :id");
+                    $this->db->bind(':st', $revisedStatus);
+                    $this->db->bind(':id', $invoiceId);
+                    $this->db->execute();
+                }
+            }
+
             // 5. INSERT REVISED ITEMS & APPLY STOCK RESERVATIONS OR DEDUCTIONS
             $totalCogs = 0.0;
             foreach ($items as $item) {
