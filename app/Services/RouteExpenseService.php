@@ -132,9 +132,15 @@ class RouteExpenseService {
         $expenseAccountId = $this->getOrCreateExpenseAccount($type, $vehicleNumber);
         if (!$expenseAccountId) return "Failed to map or create Chart of Accounts expense sub-account.";
 
-        // Determine reference and description
-        $ref = 'RT-EXP-' . str_pad((string)$routeId, 5, '0', STR_PAD_LEFT) . '-' . time();
+        // Determine reference and description (unique suffix prevents same-second collisions)
+        $ref = 'RT-EXP-' . str_pad((string)$routeId, 5, '0', STR_PAD_LEFT) . '-' . time() . '-' . substr(uniqid('', true), -4);
         $journalDesc = "Route Expense [{$type}] for Route #RT-" . str_pad((string)$routeId, 5, '0', STR_PAD_LEFT) . " (" . ($vehicleNumber ?: 'No Vehicle') . ") - " . $desc;
+
+        // Post Journal Entry, Petty Cash, and Route Expense atomically inside a single outer transaction
+        $outerTx = !$this->db->inTransaction();
+        if ($outerTx) {
+            $this->db->beginTransaction();
+        }
 
         // Post Journal Entry
         $lines = [];
@@ -149,6 +155,7 @@ class RouteExpenseService {
             if ($clearingRow) {
                 $creditAccountId = intval($clearingRow->id);
             } else {
+                if ($outerTx && $this->db->inTransaction()) $this->db->rollBack();
                 error_log("Route Expense Error: Clearing account 1090 (Driver Transit Collections) is missing or inactive.");
                 return "Accounting Configuration Error: Active Driver Transit Collections clearing account (1090) is missing or inactive. Please contact Finance Admin.";
             }
@@ -169,6 +176,7 @@ class RouteExpenseService {
 
         $postRes = $this->journal->postEntry(date('Y-m-d', strtotime($date)), $ref, $journalDesc, $lines, $userId);
         if ($postRes !== true) {
+            if ($outerTx && $this->db->inTransaction()) $this->db->rollBack();
             return $postRes ?: "Failed to post journal entry.";
         }
 
@@ -207,6 +215,9 @@ class RouteExpenseService {
                 $this->db->commit();
             } catch (Exception $ex) {
                 if ($this->db->inTransaction()) {
+                    $this->db->rollBack();
+                }
+                if ($outerTx && $this->db->inTransaction()) {
                     $this->db->rollBack();
                 }
                 return "Petty Cash Entry Error: " . $ex->getMessage();
@@ -327,6 +338,9 @@ class RouteExpenseService {
             }
 
             $this->db->commit();
+            if ($outerTx && $this->db->inTransaction()) {
+                $this->db->commit();
+            }
 
             // Log Audit
             $auditDesc = "Recorded route expense [{$type}] of Rs. " . number_format($amount, 2) . " for route #RT-" . str_pad((string)$routeId, 5, '0', STR_PAD_LEFT) . " using source [{$source}].";
@@ -428,6 +442,9 @@ class RouteExpenseService {
             $this->db->bind(':id', $expenseId);
             $this->db->execute();
             $this->db->commit();
+            if ($outerTx && $this->db->inTransaction()) {
+                $this->db->commit();
+            }
 
             // Log Audit
             $auditDesc = "Deleted route expense [{$expense->expense_type}] of Rs. " . number_format(floatval($expense->amount), 2) . " for route #RT-" . str_pad((string)$expense->rep_route_id, 5, '0', STR_PAD_LEFT);

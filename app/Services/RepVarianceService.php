@@ -323,73 +323,88 @@ class RepVarianceService {
                         $invNum = $jeRow ? $jeRow->reference : ($invRow->invoice_number ?? $invId);
 
                         $diffGrand = $grandTotal - $oldGrand;
+                        $diffTax = $taxVal - floatval($invRow->tax_amount ?? 0);
+                        $diffRev = $diffGrand - $diffTax;
 
                         if ($jeStatus === 'Posted') {
                             // BUG-3 FIX: Never mutate posted transaction rows directly.
-                            // Create a new formal Reversing/Adjustment Journal Entry for the delta.
+                            // Create a new formal Reversing/Adjustment Journal Entry for the delta (with unique reference).
                             if (abs($diffGrand) > 0.001) {
+                                $adjRef = 'VAR-ADJ-' . $invNum . '-' . substr(uniqid('', true), -4);
                                 $db->query("INSERT INTO journal_entries (entry_date, reference, description, created_by, status) 
                                                   VALUES (CURDATE(), :ref, :desc, :uid, 'Posted')");
-                                $db->bind(':ref', 'VAR-ADJ-' . $invNum);
+                                $db->bind(':ref', $adjRef);
                                 $db->bind(':desc', 'Sales Invoice Variance Adjustment - Invoice #' . $invNum);
                                 $db->bind(':uid', $userId);
                                 $db->execute();
                                 $adjJid = $db->lastInsertId();
 
-                                if ($diffGrand > 0) {
-                                    // Net increase: Debit AR, Credit Revenue
-                                    if ($arAccId) {
-                                        $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, :amt, 0)");
-                                        $db->bind(':jid', $adjJid);
-                                        $db->bind(':aid', $arAccId);
-                                        $db->bind(':amt', $diffGrand);
-                                        $db->execute();
-                                        $db->updateAccountBalance($arAccId, $diffGrand, 0);
+                                // Resolve Tax Payable (2110) if tax changed
+                                $taxAccId = null;
+                                if (abs($diffTax) > 0.001) {
+                                    $db->query("SELECT id FROM chart_of_accounts WHERE account_code = '2110' AND is_active = 1 LIMIT 1");
+                                    $tRow = $db->single();
+                                    $taxAccId = $tRow ? intval($tRow->id) : null;
+                                    if (!$taxAccId) {
+                                        $diffRev = $diffGrand;
+                                        $diffTax = 0.0;
                                     }
-                                    if ($revAccId) {
-                                        $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, 0, :amt)");
-                                        $db->bind(':jid', $adjJid);
-                                        $db->bind(':aid', $revAccId);
-                                        $db->bind(':amt', $diffGrand);
-                                        $db->execute();
-                                        $db->updateAccountBalance($revAccId, 0, $diffGrand);
-                                    }
-                                } else {
-                                    // Net reduction (short delivery/returns): Debit Revenue, Credit AR
-                                    $absDiff = abs($diffGrand);
-                                    if ($revAccId) {
-                                        $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, :amt, 0)");
-                                        $db->bind(':jid', $adjJid);
-                                        $db->bind(':aid', $revAccId);
-                                        $db->bind(':amt', $absDiff);
-                                        $db->execute();
-                                        $db->updateAccountBalance($revAccId, $absDiff, 0);
-                                    }
-                                    if ($arAccId) {
-                                        $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, 0, :amt)");
-                                        $db->bind(':jid', $adjJid);
-                                        $db->bind(':aid', $arAccId);
-                                        $db->bind(':amt', $absDiff);
-                                        $db->execute();
-                                        $db->updateAccountBalance($arAccId, 0, $absDiff);
-                                    }
+                                }
+
+                                // 1. AR (1200)
+                                if ($arAccId && abs($diffGrand) > 0.001) {
+                                    $arDeb = $diffGrand > 0 ? $diffGrand : 0.0;
+                                    $arCred = $diffGrand < 0 ? abs($diffGrand) : 0.0;
+                                    $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, :deb, :cred)");
+                                    $db->bind(':jid', $adjJid);
+                                    $db->bind(':aid', $arAccId);
+                                    $db->bind(':deb', $arDeb);
+                                    $db->bind(':cred', $arCred);
+                                    $db->execute();
+                                    $db->updateAccountBalance($arAccId, $arDeb, $arCred);
+                                }
+                                // 2. Sales Revenue (4000)
+                                if ($revAccId && abs($diffRev) > 0.001) {
+                                    $revDeb = $diffRev < 0 ? abs($diffRev) : 0.0;
+                                    $revCred = $diffRev > 0 ? $diffRev : 0.0;
+                                    $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, :deb, :cred)");
+                                    $db->bind(':jid', $adjJid);
+                                    $db->bind(':aid', $revAccId);
+                                    $db->bind(':deb', $revDeb);
+                                    $db->bind(':cred', $revCred);
+                                    $db->execute();
+                                    $db->updateAccountBalance($revAccId, $revDeb, $revCred);
+                                }
+                                // 3. Tax Payable (2110)
+                                if ($taxAccId && abs($diffTax) > 0.001) {
+                                    $taxDeb = $diffTax < 0 ? abs($diffTax) : 0.0;
+                                    $taxCred = $diffTax > 0 ? $diffTax : 0.0;
+                                    $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, :deb, :cred)");
+                                    $db->bind(':jid', $adjJid);
+                                    $db->bind(':aid', $taxAccId);
+                                    $db->bind(':deb', $taxDeb);
+                                    $db->bind(':cred', $taxCred);
+                                    $db->execute();
+                                    $db->updateAccountBalance($taxAccId, $taxDeb, $taxCred);
                                 }
                             }
                         } else {
-                            // Entry is Draft: update draft transaction amounts directly so when it posts at delivery, it posts the right total
-                            if ($arAccId) {
-                                $db->query("UPDATE transactions SET debit = :grand WHERE journal_entry_id = :jid AND account_id = :aid AND debit > 0");
-                                $db->bind(':grand', $grandTotal);
-                                $db->bind(':jid', $jid);
-                                $db->bind(':aid', $arAccId);
-                                $db->execute();
-                            }
-                            if ($revAccId) {
-                                $db->query("UPDATE transactions SET credit = :grand WHERE journal_entry_id = :jid AND account_id = :aid AND credit > 0");
-                                $db->bind(':grand', $grandTotal);
-                                $db->bind(':jid', $jid);
-                                $db->bind(':aid', $revAccId);
-                                $db->execute();
+                            // Entry is Draft: adjust AR debit and Revenue credit by the same delta so Debits == Credits
+                            if (abs($diffGrand) > 0.001) {
+                                if ($arAccId) {
+                                    $db->query("UPDATE transactions SET debit = GREATEST(0, debit + :diff) WHERE journal_entry_id = :jid AND account_id = :aid AND debit > 0 LIMIT 1");
+                                    $db->bind(':diff', $diffGrand);
+                                    $db->bind(':jid', $jid);
+                                    $db->bind(':aid', $arAccId);
+                                    $db->execute();
+                                }
+                                if ($revAccId) {
+                                    $db->query("UPDATE transactions SET credit = GREATEST(0, credit + :diff) WHERE journal_entry_id = :jid AND account_id = :aid AND credit > 0 LIMIT 1");
+                                    $db->bind(':diff', $diffGrand);
+                                    $db->bind(':jid', $jid);
+                                    $db->bind(':aid', $revAccId);
+                                    $db->execute();
+                                }
                             }
                         }
                     }
@@ -707,73 +722,88 @@ class RepVarianceService {
                         $invNum = $jeRow ? $jeRow->reference : ($invRow->invoice_number ?? $invoice->id);
 
                         $diffGrand = $grandTotal - $oldGrand;
+                        $diffTax = $taxVal - floatval($invRow->tax_amount ?? 0);
+                        $diffRev = $diffGrand - $diffTax;
 
                         if ($jeStatus === 'Posted') {
                             // BUG-3 FIX: Never mutate posted transaction rows directly.
-                            // Create a new formal Reversing/Adjustment Journal Entry for the delta.
+                            // Create a new formal Reversing/Adjustment Journal Entry for the delta (with unique reference).
                             if (abs($diffGrand) > 0.001) {
+                                $adjRef = 'VAR-ADJ-' . $invNum . '-' . substr(uniqid('', true), -4);
                                 $db->query("INSERT INTO journal_entries (entry_date, reference, description, created_by, status) 
                                                   VALUES (CURDATE(), :ref, :desc, :uid, 'Posted')");
-                                $db->bind(':ref', 'VAR-ADJ-' . $invNum);
+                                $db->bind(':ref', $adjRef);
                                 $db->bind(':desc', 'Sales Invoice Variance Adjustment - Invoice #' . $invNum);
                                 $db->bind(':uid', $userId);
                                 $db->execute();
                                 $adjJid = $db->lastInsertId();
 
-                                if ($diffGrand > 0) {
-                                    // Net increase: Debit AR, Credit Revenue
-                                    if ($arAccId) {
-                                        $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, :amt, 0)");
-                                        $db->bind(':jid', $adjJid);
-                                        $db->bind(':aid', $arAccId);
-                                        $db->bind(':amt', $diffGrand);
-                                        $db->execute();
-                                        $db->updateAccountBalance($arAccId, $diffGrand, 0);
+                                // Resolve Tax Payable (2110) if tax changed
+                                $taxAccId = null;
+                                if (abs($diffTax) > 0.001) {
+                                    $db->query("SELECT id FROM chart_of_accounts WHERE account_code = '2110' AND is_active = 1 LIMIT 1");
+                                    $tRow = $db->single();
+                                    $taxAccId = $tRow ? intval($tRow->id) : null;
+                                    if (!$taxAccId) {
+                                        $diffRev = $diffGrand;
+                                        $diffTax = 0.0;
                                     }
-                                    if ($revAccId) {
-                                        $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, 0, :amt)");
-                                        $db->bind(':jid', $adjJid);
-                                        $db->bind(':aid', $revAccId);
-                                        $db->bind(':amt', $diffGrand);
-                                        $db->execute();
-                                        $db->updateAccountBalance($revAccId, 0, $diffGrand);
-                                    }
-                                } else {
-                                    // Net reduction (short delivery/returns): Debit Revenue, Credit AR
-                                    $absDiff = abs($diffGrand);
-                                    if ($revAccId) {
-                                        $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, :amt, 0)");
-                                        $db->bind(':jid', $adjJid);
-                                        $db->bind(':aid', $revAccId);
-                                        $db->bind(':amt', $absDiff);
-                                        $db->execute();
-                                        $db->updateAccountBalance($revAccId, $absDiff, 0);
-                                    }
-                                    if ($arAccId) {
-                                        $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, 0, :amt)");
-                                        $db->bind(':jid', $adjJid);
-                                        $db->bind(':aid', $arAccId);
-                                        $db->bind(':amt', $absDiff);
-                                        $db->execute();
-                                        $db->updateAccountBalance($arAccId, 0, $absDiff);
-                                    }
+                                }
+
+                                // 1. AR (1200)
+                                if ($arAccId && abs($diffGrand) > 0.001) {
+                                    $arDeb = $diffGrand > 0 ? $diffGrand : 0.0;
+                                    $arCred = $diffGrand < 0 ? abs($diffGrand) : 0.0;
+                                    $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, :deb, :cred)");
+                                    $db->bind(':jid', $adjJid);
+                                    $db->bind(':aid', $arAccId);
+                                    $db->bind(':deb', $arDeb);
+                                    $db->bind(':cred', $arCred);
+                                    $db->execute();
+                                    $db->updateAccountBalance($arAccId, $arDeb, $arCred);
+                                }
+                                // 2. Sales Revenue (4000)
+                                if ($revAccId && abs($diffRev) > 0.001) {
+                                    $revDeb = $diffRev < 0 ? abs($diffRev) : 0.0;
+                                    $revCred = $diffRev > 0 ? $diffRev : 0.0;
+                                    $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, :deb, :cred)");
+                                    $db->bind(':jid', $adjJid);
+                                    $db->bind(':aid', $revAccId);
+                                    $db->bind(':deb', $revDeb);
+                                    $db->bind(':cred', $revCred);
+                                    $db->execute();
+                                    $db->updateAccountBalance($revAccId, $revDeb, $revCred);
+                                }
+                                // 3. Tax Payable (2110)
+                                if ($taxAccId && abs($diffTax) > 0.001) {
+                                    $taxDeb = $diffTax < 0 ? abs($diffTax) : 0.0;
+                                    $taxCred = $diffTax > 0 ? $diffTax : 0.0;
+                                    $db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, :deb, :cred)");
+                                    $db->bind(':jid', $adjJid);
+                                    $db->bind(':aid', $taxAccId);
+                                    $db->bind(':deb', $taxDeb);
+                                    $db->bind(':cred', $taxCred);
+                                    $db->execute();
+                                    $db->updateAccountBalance($taxAccId, $taxDeb, $taxCred);
                                 }
                             }
                         } else {
-                            // Entry is Draft: update draft transaction amounts directly so when it posts at delivery, it posts the right total
-                            if ($arAccId) {
-                                $db->query("UPDATE transactions SET debit = :grand WHERE journal_entry_id = :jid AND account_id = :aid AND debit > 0");
-                                $db->bind(':grand', $grandTotal);
-                                $db->bind(':jid', $jid);
-                                $db->bind(':aid', $arAccId);
-                                $db->execute();
-                            }
-                            if ($revAccId) {
-                                $db->query("UPDATE transactions SET credit = :grand WHERE journal_entry_id = :jid AND account_id = :aid AND credit > 0");
-                                $db->bind(':grand', $grandTotal);
-                                $db->bind(':jid', $jid);
-                                $db->bind(':aid', $revAccId);
-                                $db->execute();
+                            // Entry is Draft: adjust AR debit and Revenue credit by the same delta so Debits == Credits
+                            if (abs($diffGrand) > 0.001) {
+                                if ($arAccId) {
+                                    $db->query("UPDATE transactions SET debit = GREATEST(0, debit + :diff) WHERE journal_entry_id = :jid AND account_id = :aid AND debit > 0 LIMIT 1");
+                                    $db->bind(':diff', $diffGrand);
+                                    $db->bind(':jid', $jid);
+                                    $db->bind(':aid', $arAccId);
+                                    $db->execute();
+                                }
+                                if ($revAccId) {
+                                    $db->query("UPDATE transactions SET credit = GREATEST(0, credit + :diff) WHERE journal_entry_id = :jid AND account_id = :aid AND credit > 0 LIMIT 1");
+                                    $db->bind(':diff', $diffGrand);
+                                    $db->bind(':jid', $jid);
+                                    $db->bind(':aid', $revAccId);
+                                    $db->execute();
+                                }
                             }
                         }
                     }
