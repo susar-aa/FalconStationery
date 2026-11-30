@@ -54,8 +54,9 @@ class EcommerceController extends Controller {
                                 throw new Exception("Selected ERP customer profile does not exist.");
                             }
 
-                            // Update existing customer credentials
-                            $hashedPassword = password_hash($password, PASSWORD_BCRYPT);
+                            // Update existing customer credentials (do not double-hash if already bcrypt hash)
+                            $isAlreadyHashed = (strpos($password, '$2y$') === 0 || strpos($password, '$2a$') === 0 || strpos($password, '$2b$') === 0) && strlen($password) === 60;
+                            $hashedPassword = $isAlreadyHashed ? $password : password_hash($password, PASSWORD_BCRYPT);
                             $this->db->query("UPDATE customers SET username = :username, password = :pass, email = :email WHERE id = :id");
                             $this->db->bind(':username', $username);
                             $this->db->bind(':pass', $hashedPassword);
@@ -67,7 +68,9 @@ class EcommerceController extends Controller {
                             // Create new customer profile
                             $this->db->query("INSERT INTO customers (name, email, username, password, phone, address, territory) 
                                               VALUES (:name, :email, :username, :pass, :phone, :address, :territory)");
-                            $hashedPassword = password_hash($password, PASSWORD_BCRYPT);
+                            // Do not double-hash if already bcrypt hash
+                            $isAlreadyHashed = (strpos($password, '$2y$') === 0 || strpos($password, '$2a$') === 0 || strpos($password, '$2b$') === 0) && strlen($password) === 60;
+                            $hashedPassword = $isAlreadyHashed ? $password : password_hash($password, PASSWORD_BCRYPT);
                             $this->db->bind(':name', $req->business_name);
                             $this->db->bind(':email', $req->email_address);
                             $this->db->bind(':username', $username);
