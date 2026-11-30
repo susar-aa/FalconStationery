@@ -8,18 +8,66 @@ $bankAccounts = $data['bankAccounts'] ?? [];
 $csrfToken = $_SESSION['csrf_token'] ?? '';
 ?>
 
+<!-- Force Immediate Viewport Locking (Rule 1) -->
+<script>
+    document.body.classList.add('erp-locked');
+</script>
+
 <style>
+/* ============================================================
+   ERP PROFESSIONAL DESIGN STANDARDS — BANK RECONCILIATION INDEX (100VH)
+   ============================================================ */
+html, body {
+    height: 100vh !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #f8fafc;
+    -webkit-font-smoothing: antialiased;
+}
+
+body.erp-locked,
+body:has(.erp-viewport-view) {
+    height: 100vh !important;
+    overflow: hidden !important;
+}
+
+body.erp-locked .app-container,
+body:has(.erp-viewport-view) .app-container {
+    margin-top: 70px !important;
+    height: calc(100vh - 70px) !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+body.erp-locked .main-content,
+body:has(.erp-viewport-view) .main-content {
+    padding: 6px 14px 6px 14px !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    flex: 1 !important;
+}
+
 /* Viewport Lock Layout (Mandatory Rule 1) */
 .erp-viewport-view {
-    height: calc(100vh - 58px);
+    height: 100%;
+    min-height: 0;
+    max-height: 100%;
+    flex: 1;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background: #f8fafc;
+    background: transparent;
     font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     color: #1e293b;
-    padding: 16px 24px;
+    padding: 0;
     box-sizing: border-box;
+    gap: 8px;
 }
 
 /* Compact Workspace Header */
