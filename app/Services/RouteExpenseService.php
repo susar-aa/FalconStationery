@@ -351,6 +351,9 @@ class RouteExpenseService {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
+            if ($outerTx && $this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
             return "Route Expense Save Error: " . $ex->getMessage();
         }
     }

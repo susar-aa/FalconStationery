@@ -1997,12 +1997,24 @@ class RepTrackingController extends Controller {
             require_once dirname(__DIR__) . '/Models/Item.php';
             $itemModel = new Item();
 
-            // Retrieve invoice number and stock status for reference
-            $db->query("SELECT invoice_number, stock_status FROM invoices WHERE id = :id");
+            // Retrieve invoice number, stock status, and journal entry ID for GL cleanup
+            $db->query("SELECT invoice_number, stock_status, journal_entry_id FROM invoices WHERE id = :id");
             $db->bind(':id', $invoiceId);
             $invRow = $db->single();
-            $invNumber = $invRow ? $invRow->invoice_number : 'INV-DELETE';
-            $stockStatus = $invRow ? $invRow->stock_status : 'reserved';
+            if (!$invRow) {
+                throw new Exception("Invoice / Sales Order not found.");
+            }
+            $invNumber = $invRow->invoice_number ?? 'INV-DELETE';
+            $stockStatus = $invRow->stock_status ?? 'reserved';
+            $invJournalId = !empty($invRow->journal_entry_id) ? intval($invRow->journal_entry_id) : 0;
+
+            // Block deletion if active payment allocations exist on this invoice
+            $db->query("SELECT COUNT(*) as cnt FROM customer_payment_allocations WHERE invoice_id = :iid AND is_reversed = 0");
+            $db->bind(':iid', $invoiceId);
+            $allocCnt = $db->single();
+            if ($allocCnt && intval($allocCnt->cnt) > 0) {
+                throw new Exception("Cannot delete Invoice {$invNumber}: active customer payment allocations exist. Please reverse the payment first.");
+            }
 
             $db->query("SELECT id, item_id, variation_option_id, quantity FROM invoice_items WHERE invoice_id = :iid");
             $db->bind(':iid', $invoiceId);
@@ -2067,6 +2079,33 @@ class RepTrackingController extends Controller {
                     $ledger->logMovement($itemId, $varId, $qty, 0, 'Reserved Stock Release', $invNumber, $whId, $_SESSION['user_id'] ?? 1, $remarks, $itemCost);
                 }
             }
+            // Clean up or void linked Journal Entry and reverse COA balances if Posted
+            if ($invJournalId > 0) {
+                $db->query("SELECT id, status FROM journal_entries WHERE id = :jid LIMIT 1");
+                $db->bind(':jid', $invJournalId);
+                $jeRow = $db->single();
+                if ($jeRow) {
+                    if ($jeRow->status === 'Posted') {
+                        $db->query("SELECT account_id, debit, credit FROM transactions WHERE journal_entry_id = :jid");
+                        $db->bind(':jid', $invJournalId);
+                        $txRows = $db->resultSet() ?: [];
+                        foreach ($txRows as $tx) {
+                            $db->updateAccountBalance(intval($tx->account_id), floatval($tx->credit), floatval($tx->debit));
+                        }
+                        $db->query("UPDATE journal_entries SET status = 'Voided' WHERE id = :jid");
+                        $db->bind(':jid', $invJournalId);
+                        $db->execute();
+                    } else {
+                        $db->query("DELETE FROM transactions WHERE journal_entry_id = :jid");
+                        $db->bind(':jid', $invJournalId);
+                        $db->execute();
+                        $db->query("DELETE FROM journal_entries WHERE id = :jid");
+                        $db->bind(':jid', $invJournalId);
+                        $db->execute();
+                    }
+                }
+            }
+
             $db->query("DELETE FROM invoice_items WHERE invoice_id = :iid");
             $db->bind(':iid', $invoiceId);
             $db->execute();

@@ -213,13 +213,53 @@ class RepRouteService {
                 foreach ($payments as $pmt) {
                     $paymentId = $pmt->id;
 
-                    // Get journal entry and transactions
+                    // Reverse active payment allocations & recalculate affected invoice statuses
+                    $db->query("SELECT invoice_id FROM customer_payment_allocations WHERE customer_payment_id = :pid AND is_reversed = 0");
+                    $db->bind(':pid', $paymentId);
+                    $allocInvoices = $db->resultSet() ?: [];
+
+                    $db->query("DELETE FROM customer_payment_allocations WHERE customer_payment_id = :pid");
+                    $db->bind(':pid', $paymentId);
+                    $db->execute();
+
+                    foreach ($allocInvoices as $ai) {
+                        $db->query("
+                            SELECT i.status,
+                                   (i.total_amount - COALESCE(CASE WHEN i.global_discount_type = '%' THEN (i.total_amount * i.global_discount_val / 100) ELSE i.global_discount_val END, 0) + COALESCE(i.tax_amount, 0)) as grand_total,
+                                   COALESCE((SELECT SUM(cpa.amount) FROM customer_payment_allocations cpa WHERE cpa.invoice_id = i.id AND cpa.is_reversed = 0), 0) as paid_sum
+                            FROM invoices i WHERE i.id = :iid LIMIT 1
+                        ");
+                        $db->bind(':iid', $ai->invoice_id);
+                        $invChk = $db->single();
+                        if ($invChk && !in_array($invChk->status ?? '', ['Voided', 'Cancelled'], true)) {
+                            $gTot = floatval($invChk->grand_total);
+                            $pSum = floatval($invChk->paid_sum);
+                            $newSt = ($gTot > 0 && $pSum >= $gTot - 0.01) ? 'Paid' : (($pSum > 0.01) ? 'Partially Paid' : 'Unpaid');
+                            $db->query("UPDATE invoices SET status = :st WHERE id = :iid");
+                            $db->bind(':st', $newSt);
+                            $db->bind(':iid', $ai->invoice_id);
+                            $db->execute();
+                        }
+                    }
+
+                    // Get journal entry and reverse COA balances if Posted before deleting
                     $db->query("SELECT journal_entry_id FROM customer_payments WHERE id = :id");
                     $db->bind(':id', $paymentId);
                     $pmtRow = $db->single();
                     if ($pmtRow && $pmtRow->journal_entry_id) {
-                        $jid = $pmtRow->journal_entry_id;
-                        
+                        $jid = intval($pmtRow->journal_entry_id);
+                        $db->query("SELECT status FROM journal_entries WHERE id = :jid LIMIT 1");
+                        $db->bind(':jid', $jid);
+                        $jeRow = $db->single();
+                        if ($jeRow && $jeRow->status === 'Posted') {
+                            $db->query("SELECT account_id, debit, credit FROM transactions WHERE journal_entry_id = :jid");
+                            $db->bind(':jid', $jid);
+                            $txRows = $db->resultSet() ?: [];
+                            foreach ($txRows as $tx) {
+                                $db->updateAccountBalance(intval($tx->account_id), floatval($tx->credit), floatval($tx->debit));
+                            }
+                        }
+
                         $db->query("DELETE FROM transactions WHERE journal_entry_id = :jid");
                         $db->bind(':jid', $jid);
                         $db->execute();

@@ -14,6 +14,11 @@ $matchedPayments = $summary['matched_payments'] ?? 0.0;
 $clearedBalance = round(floatval($rec->statement_opening_balance) + $matchedDeposits - $matchedPayments, 2);
 ?>
 
+<!-- Force Immediate Viewport Locking (Rule 1) -->
+<script>
+    document.body.classList.add('erp-locked');
+</script>
+
 <!-- Phosphor Icons Suite -->
 <script src="https://unpkg.com/@phosphor-icons/web"></script>
 
@@ -75,6 +80,12 @@ html, body {
     -webkit-font-smoothing: antialiased;
 }
 
+body.erp-locked,
+body:has(.erp-viewport-view) {
+    height: 100vh !important;
+    overflow: hidden !important;
+}
+
 body.erp-locked .app-container,
 body:has(.erp-viewport-view) .app-container,
 .app-container {
@@ -88,7 +99,7 @@ body:has(.erp-viewport-view) .app-container,
 body.erp-locked .main-content,
 body:has(.erp-viewport-view) .main-content,
 .main-content {
-    padding: 8px 16px 8px 16px !important;
+    padding: 6px 14px 6px 14px !important;
     overflow: hidden !important;
     display: flex !important;
     flex-direction: column !important;
@@ -106,7 +117,7 @@ body:has(.erp-viewport-view) .main-content,
     max-height: 100%;
     flex: 1;
     overflow: hidden;
-    gap: 8px;
+    gap: 6px;
     box-sizing: border-box;
     position: relative;
     font-family: var(--f-main);
@@ -119,30 +130,30 @@ body:has(.erp-viewport-view) .main-content,
     justify-content: space-between;
     align-items: center;
     flex-shrink: 0;
-    gap: 12px;
-    padding: 2px 0;
+    gap: 10px;
+    padding: 1px 0;
 }
 .rec-header-info {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: nowrap;
     overflow: hidden;
 }
 .btn-back-crumb {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 12px;
+    gap: 5px;
+    padding: 4px 10px;
     background: #ffffff;
     border: 1px solid var(--c-border);
-    border-radius: 8px;
+    border-radius: 6px;
     color: #475569;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
     text-decoration: none;
     transition: all 0.15s ease;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.02);
     white-space: nowrap;
     flex-shrink: 0;
 }
@@ -154,20 +165,20 @@ body:has(.erp-viewport-view) .main-content,
 .rec-title-group {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     white-space: nowrap;
 }
 .rec-title-group .rec-title {
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 700;
     color: #0f172a;
     margin: 0;
     letter-spacing: -0.01em;
 }
 .rec-badge-state {
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 700;
-    padding: 2px 8px;
+    padding: 2px 7px;
     border-radius: 999px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -187,8 +198,8 @@ body:has(.erp-viewport-view) .main-content,
 .rec-header-meta {
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 12px;
+    gap: 6px;
+    font-size: 11.5px;
     color: #64748b;
     white-space: nowrap;
     overflow: hidden;
@@ -200,8 +211,8 @@ body:has(.erp-viewport-view) .main-content,
     font-weight: 700;
     background: #ffffff;
     color: #334155;
-    padding: 2px 7px;
-    border-radius: 6px;
+    padding: 2px 6px;
+    border-radius: 5px;
     border: 1px solid var(--c-border);
 }
 .account-name-text {
@@ -225,17 +236,17 @@ body:has(.erp-viewport-view) .main-content,
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 5px 12px;
+    padding: 4px 10px;
     background: #ffffff;
     border: 1px solid var(--c-border);
-    border-radius: 7px;
-    font-size: 12px;
+    border-radius: 6px;
+    font-size: 11.5px;
     font-weight: 600;
     color: #334155;
     text-decoration: none;
     cursor: pointer;
     transition: all 0.15s ease;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.02);
     white-space: nowrap;
 }
 .action-btn-soft:hover {
@@ -247,17 +258,17 @@ body:has(.erp-viewport-view) .main-content,
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 5px 14px;
+    padding: 4px 12px;
     background: #16a34a;
     border: 1px solid #15803d;
-    border-radius: 7px;
-    font-size: 12px;
+    border-radius: 6px;
+    font-size: 11.5px;
     font-weight: 600;
     color: #ffffff;
     text-decoration: none;
     cursor: pointer;
     transition: all 0.15s ease;
-    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.04);
     white-space: nowrap;
 }
 .action-btn-primary:hover {
@@ -273,12 +284,12 @@ body:has(.erp-viewport-view) .main-content,
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 5px 12px;
+    padding: 4px 10px;
     background: #fffbeb;
     color: #b45309;
     border: 1px solid #fde68a;
-    border-radius: 7px;
-    font-size: 12px;
+    border-radius: 6px;
+    font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
     text-decoration: none;
@@ -299,19 +310,20 @@ body:has(.erp-viewport-view) .main-content,
     background: #ffffff;
     border: 1px solid var(--c-border);
     border-radius: 8px;
-    padding: 8px 12px;
+    padding: 6px 12px;
     display: flex;
     flex-direction: column;
     justify-content: center;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
     transition: all 0.15s ease;
+    min-height: 50px;
 }
 .rec-kpi-card.interactive {
     cursor: pointer;
 }
 .rec-kpi-card.interactive:hover {
     border-color: #93c5fd;
-    background: #fafcff;
+    background: #f8fbff;
 }
 .rec-kpi-card .kpi-header-row {
     display: flex;
@@ -320,7 +332,7 @@ body:has(.erp-viewport-view) .main-content,
     margin-bottom: 2px;
 }
 .rec-kpi-card .kpi-label {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 700;
     text-transform: uppercase;
     color: #64748b;
@@ -329,21 +341,21 @@ body:has(.erp-viewport-view) .main-content,
 .rec-kpi-card .kpi-edit-hint {
     font-size: 10px;
     font-weight: 600;
-    color: #3b82f6;
+    color: #2563eb;
     display: inline-flex;
     align-items: center;
     gap: 2px;
 }
 .rec-kpi-card .kpi-value {
-    font-size: 16px;
+    font-size: 15.5px;
     font-weight: 700;
     color: #0f172a;
     font-family: var(--f-mono);
     font-variant-numeric: tabular-nums;
-    line-height: 1.25;
+    line-height: 1.2;
 }
 .rec-kpi-card .kpi-sub {
-    font-size: 11px;
+    font-size: 10.5px;
     color: #94a3b8;
     margin-top: 1px;
     white-space: nowrap;
@@ -379,14 +391,15 @@ body:has(.erp-viewport-view) .main-content,
     background: #ffffff;
     border: 1px solid var(--c-border);
     border-radius: 7px;
-    padding: 5px 12px;
+    padding: 4px 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 11.5px;
+    font-size: 11px;
     color: #64748b;
     flex-shrink: 0;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+    min-height: 28px;
 }
 .sec-metric-item {
     display: inline-flex;
@@ -400,7 +413,7 @@ body:has(.erp-viewport-view) .main-content,
 }
 .sec-metric-divider {
     width: 1px;
-    height: 14px;
+    height: 12px;
     background-color: #e2e8f0;
 }
 .num-mono {
@@ -419,9 +432,9 @@ body:has(.erp-viewport-view) .main-content,
     flex-direction: column;
     background: #ffffff;
     border: 1px solid var(--c-border);
-    border-radius: 10px;
+    border-radius: 8px;
     overflow: hidden;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.03);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
     min-height: 0;
     position: relative;
 }
@@ -430,7 +443,7 @@ body:has(.erp-viewport-view) .main-content,
 .erp-filter-bar {
     background: #ffffff;
     border-bottom: 1px solid var(--c-border);
-    padding: 6px 14px;
+    padding: 5px 12px;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -438,9 +451,9 @@ body:has(.erp-viewport-view) .main-content,
     gap: 10px;
 }
 .filter-left-count {
-    font-size: 12px;
+    font-size: 11.5px;
     color: #64748b;
-    font-weight: 500;
+    font-weight: 600;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -448,7 +461,7 @@ body:has(.erp-viewport-view) .main-content,
 .filter-right-group {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     margin-left: auto;
 }
 .erp-search-wrap {
@@ -460,21 +473,21 @@ body:has(.erp-viewport-view) .main-content,
     position: absolute;
     left: 8px;
     color: #94a3b8;
-    font-size: 13px;
+    font-size: 12px;
     pointer-events: none;
 }
 .erp-filter-input {
-    height: 28px;
-    padding: 0 8px 0 26px;
-    font-size: 11.5px;
+    height: 26px;
+    padding: 0 8px 0 24px;
+    font-size: 11px;
     font-family: inherit;
     color: #1e293b;
     background: #f8fafc;
     border: 1px solid #cbd5e1;
-    border-radius: 6px;
+    border-radius: 5px;
     outline: none;
     transition: all 0.15s ease;
-    width: 170px;
+    width: 160px;
 }
 .erp-filter-input:focus {
     border-color: #2563eb;
@@ -482,14 +495,14 @@ body:has(.erp-viewport-view) .main-content,
     box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
 }
 .erp-filter-select {
-    height: 28px;
-    padding: 0 8px;
-    font-size: 11.5px;
+    height: 26px;
+    padding: 0 6px;
+    font-size: 11px;
     font-family: inherit;
     color: #1e293b;
     background: #f8fafc;
     border: 1px solid #cbd5e1;
-    border-radius: 6px;
+    border-radius: 5px;
     outline: none;
     transition: all 0.15s ease;
     cursor: pointer;
@@ -500,14 +513,14 @@ body:has(.erp-viewport-view) .main-content,
     box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
 }
 .btn-erp-reset {
-    height: 28px;
+    height: 26px;
     padding: 0 8px;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 600;
     color: #64748b;
     background: #f1f5f9;
     border: 1px solid #cbd5e1;
-    border-radius: 6px;
+    border-radius: 5px;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -531,7 +544,7 @@ body:has(.erp-viewport-view) .main-content,
     width: 100%;
     border-collapse: separate;
     border-spacing: 0;
-    font-size: 12.5px;
+    font-size: 12px;
     text-align: left;
 }
 .erp-rec-table thead th {
@@ -540,19 +553,22 @@ body:has(.erp-viewport-view) .main-content,
     z-index: 10;
     background: #f8fafc;
     color: #475569;
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    padding: 7px 12px;
+    padding: 6px 10px;
     border-bottom: 1px solid #cbd5e1;
     white-space: nowrap;
 }
 .erp-rec-table tbody td {
-    padding: 7px 12px;
+    padding: 6px 10px;
     border-bottom: 1px solid #f1f5f9;
     vertical-align: middle;
     color: #334155;
+}
+.erp-rec-table tbody tr {
+    transition: background-color 0.1s ease;
 }
 .erp-rec-table tbody tr:hover td {
     background-color: #f1f5f9 !important;
@@ -560,13 +576,24 @@ body:has(.erp-viewport-view) .main-content,
 
 /* Mandatory Zebra Striping (Rule 3) */
 .erp-rec-table tbody tr:nth-child(even) td {
-    background-color: #fbfcfe;
+    background-color: #f8fafc;
 }
+.erp-rec-table tbody tr:nth-child(odd) td {
+    background-color: #ffffff;
+}
+
+/* Matched Rows with crisp contrast & green left indicator */
 .erp-rec-table tbody tr.row-matched td {
-    background-color: rgba(240, 253, 244, 0.45);
+    background-color: #f9fefb;
 }
 .erp-rec-table tbody tr.row-matched:nth-child(even) td {
-    background-color: rgba(236, 253, 243, 0.7);
+    background-color: #f0fbf4;
+}
+.erp-rec-table tbody tr.row-matched td:first-child {
+    border-left: 3.5px solid #16a34a;
+}
+.erp-rec-table tbody tr:not(.row-matched) td:first-child {
+    border-left: 3.5px solid transparent;
 }
 
 /* Flow pill badges */
@@ -574,10 +601,10 @@ body:has(.erp-viewport-view) .main-content,
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 5px;
+    padding: 2px 6px;
+    border-radius: 4px;
     white-space: nowrap;
 }
 .badge-flow-in {
@@ -599,7 +626,7 @@ body:has(.erp-viewport-view) .main-content,
     font-weight: 700;
     color: #b45309;
     background: #fef3c7;
-    padding: 1px 6px;
+    padding: 1px 5px;
     border-radius: 4px;
     margin-left: 6px;
     white-space: nowrap;
@@ -609,7 +636,7 @@ body:has(.erp-viewport-view) .main-content,
     font-weight: 700;
     color: #0369a1;
     background: #e0f2fe;
-    padding: 1px 6px;
+    padding: 1px 5px;
     border-radius: 4px;
     margin-left: 6px;
     white-space: nowrap;
@@ -619,13 +646,14 @@ body:has(.erp-viewport-view) .main-content,
 .erp-pinned-footer {
     background: #ffffff;
     border-top: 1px solid var(--c-border);
-    padding: 6px 14px;
+    padding: 4px 12px;
     display: flex;
     justify-content: space-between;
     align-items: center;
     flex-shrink: 0;
-    font-size: 11.5px;
+    font-size: 11px;
     color: #64748b;
+    min-height: 28px;
 }
 
 /* 7. MODALS */
@@ -648,7 +676,7 @@ body:has(.erp-viewport-view) .main-content,
 }
 .erp-modal-box {
     background: #ffffff;
-    border-radius: 12px;
+    border-radius: 10px;
     width: 100%;
     max-width: 480px;
     box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
@@ -660,14 +688,14 @@ body:has(.erp-viewport-view) .main-content,
     transform: scale(1);
 }
 .erp-modal-header {
-    padding: 12px 18px;
+    padding: 10px 16px;
     border-bottom: 1px solid #e2e8f0;
     display: flex;
     justify-content: space-between;
     align-items: center;
 }
 .erp-modal-title {
-    font-size: 14.5px;
+    font-size: 13.5px;
     font-weight: 700;
     color: #0f172a;
     margin: 0;
@@ -688,36 +716,36 @@ body:has(.erp-viewport-view) .main-content,
     color: #0f172a;
 }
 .erp-modal-body {
-    padding: 16px 18px;
-    font-size: 13px;
+    padding: 14px 16px;
+    font-size: 12.5px;
     color: #475569;
 }
 .erp-modal-footer {
-    padding: 10px 18px;
+    padding: 8px 16px;
     background: #f8fafc;
     border-top: 1px solid #e2e8f0;
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: 6px;
 }
 .modal-form-group {
-    margin-bottom: 12px;
+    margin-bottom: 10px;
 }
 .modal-form-group label {
     display: block;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 600;
     color: #334155;
-    margin-bottom: 4px;
+    margin-bottom: 3px;
 }
 .modal-input, .modal-select {
     width: 100%;
-    height: 34px;
-    padding: 0 10px;
-    font-size: 12.5px;
+    height: 32px;
+    padding: 0 8px;
+    font-size: 12px;
     font-family: inherit;
     border: 1px solid #cbd5e1;
-    border-radius: 6px;
+    border-radius: 5px;
     box-sizing: border-box;
     outline: none;
     background: #ffffff;
@@ -736,7 +764,7 @@ body:has(.erp-viewport-view) .main-content,
                 <i class="ph ph-arrow-left"></i> Reconciliations
             </a>
             <div class="rec-title-group">
-                <h1 class="rec-title">Reconciliation Workspace</h1>
+                <span class="rec-title">Reconciliation Workspace</span>
                 <?php if ($isFinalized): ?>
                     <span class="rec-badge-state badge-finalized-mode">Finalized & Locked</span>
                 <?php else: ?>
