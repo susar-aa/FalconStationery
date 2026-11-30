@@ -1884,7 +1884,7 @@ class RepTrackingController extends Controller {
             header('Content-Type: application/json');
             echo json_encode($result);
             exit;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             header('Content-Type: application/json');
             echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
             exit;
@@ -1952,8 +1952,10 @@ class RepTrackingController extends Controller {
             header('Content-Type: application/json');
             echo json_encode(['status' => 'success', 'message' => 'Product substitution applied to bills successfully!']);
             exit;
-        } catch (Exception $e) {
-            $db->rollBack();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
             header('Content-Type: application/json');
             echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
             exit;

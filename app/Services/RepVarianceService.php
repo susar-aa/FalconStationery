@@ -312,7 +312,7 @@ class RepVarianceService {
                     $db->bind(':id', $invId);
                     $db->execute();
 
-                    $this->syncInvoicePaymentStatus($db, $invId, $grandTotal);
+                    self::syncInvoicePaymentStatus($db, $invId, $grandTotal);
 
                     $jid = $invRow->journal_entry_id;
                     if ($jid) {
@@ -473,8 +473,10 @@ class RepVarianceService {
 
             $db->commit();
             return ['status' => 'success', 'message' => 'Variances reconciled and bills adjusted successfully!'];
-        } catch (Exception $e) {
-            $db->rollBack();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
             throw $e;
         }
     }
@@ -486,7 +488,7 @@ class RepVarianceService {
         foreach ($subs as $sub) {
             try {
                 self::executeApplySubstitution($db, intval($sub->id), 'replacement', $userId);
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
                 error_log("Auto-applying substitution ID {$sub->id} failed: " . $e->getMessage());
             }
         }
@@ -546,7 +548,13 @@ class RepVarianceService {
         $invoices = $db->resultSet() ?: [];
 
         if (empty($invoices)) {
-            throw new Exception("No active invoices on this route contain the original product.");
+            // If no active invoices on this route contain the original product,
+            // mark the substitution record as Applied so it does not block variance reconciliation.
+            $db->query("UPDATE product_substitutions SET status = 'Applied', pricing_choice = :choice WHERE id = :id");
+            $db->bind(':choice', $pricingChoice);
+            $db->bind(':id', $subId);
+            $db->execute();
+            return;
         }
 
         // Fetch original and replacement items
@@ -711,7 +719,7 @@ class RepVarianceService {
                     $db->bind(':id', $invoice->id);
                     $db->execute();
 
-                    $this->syncInvoicePaymentStatus($db, $invoice->id, $grandTotal);
+                    self::syncInvoicePaymentStatus($db, $invoice->id, $grandTotal);
 
                     $jid = $invRow->journal_entry_id;
                     if ($jid) {
@@ -821,7 +829,7 @@ class RepVarianceService {
     /**
      * Re-evaluate invoice payment status after invoice total changes without altering allocations.
      */
-    private function syncInvoicePaymentStatus($db, int $invoiceId, float $grandTotal): void {
+    private static function syncInvoicePaymentStatus($db, int $invoiceId, float $grandTotal): void {
         $db->query("SELECT status FROM invoices WHERE id = :id LIMIT 1");
         $db->bind(':id', $invoiceId);
         $inv = $db->single();
