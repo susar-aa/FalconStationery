@@ -1674,82 +1674,84 @@ if ($page === 'account') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
     <title><?= htmlspecialchars($companyName) ?> - Wholesale &amp; Retail Stationery</title>
-    <!-- Elegant Fonts: Lora (Serif) for headings, Inter (Sans) for body -->
+    <!-- Modern E-Commerce Fonts: Plus Jakarta Sans (Headings) & Inter (Body) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <style>
-        /* * PREMIUM STATIONERY DESIGN SYSTEM 
+        /* * PROFESSIONAL BLUE E-COMMERCE DESIGN SYSTEM 
          */
         :root {
-            /* Colors - Light Mode (Warm, Elegant) */
-            --bg-body: #FAF9F6; /* Soft off-white paper tone */
+            /* Colors - Light Mode (Crisp Corporate Blue & Slate) */
+            --bg-body: #F4F7FB;
             --bg-card: #FFFFFF;
             --bg-input: #FFFFFF;
-            --bg-subtle: #F0EFEA;
+            --bg-subtle: #EBF1F8;
             
-            --brand-primary: #2C4A3E; /* Deep sophisticated sage/forest green */
-            --brand-primary-hover: #1E332B;
-            --brand-accent: #C4A47C; /* Muted gold/bronze */
+            --brand-primary: #1D4ED8; /* Royal Blue */
+            --brand-primary-hover: #1E40AF; /* Deep Cobalt */
+            --brand-navy: #0F172A; /* Midnight Slate */
+            --brand-accent: #0284C7; /* Azure Blue */
             
-            --text-main: #2D2C2A;
-            --text-muted: #6B6A65;
+            --text-main: #0F172A;
+            --text-muted: #64748B;
             --text-inverse: #FFFFFF;
             
-            --border-light: #E8E6E1;
-            --border-strong: #D1CEC7;
+            --border-light: #E2E8F0;
+            --border-strong: #CBD5E1;
             
             /* Status */
-            --status-success-bg: #E8F3EC;
-            --status-success-text: #236B42;
-            --status-danger-bg: #FCE8E8;
-            --status-danger-text: #9B2C2C;
+            --status-success-bg: #ECFDF5;
+            --status-success-text: #047857;
+            --status-danger-bg: #FEF2F2;
+            --status-danger-text: #B91C1C;
 
             /* Typography */
-            --font-heading: 'Lora', serif;
-            --font-body: 'Inter', sans-serif;
+            --font-heading: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
             
             /* UI Elements */
-            --radius-sm: 4px;
-            --radius-md: 8px;
-            --radius-lg: 12px;
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 16px;
             --radius-full: 999px;
             
-            --shadow-sm: 0 2px 8px rgba(44, 74, 62, 0.04);
-            --shadow-md: 0 8px 24px rgba(44, 74, 62, 0.08);
-            --shadow-float: 0 16px 40px rgba(44, 74, 62, 0.12);
+            --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+            --shadow-md: 0 10px 25px -5px rgba(29, 78, 216, 0.10), 0 4px 10px -2px rgba(15, 23, 42, 0.04);
+            --shadow-float: 0 20px 45px -10px rgba(15, 23, 42, 0.16);
             
-            --transition-smooth: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
-            --header-height: 80px;
+            --transition-smooth: all 0.25s cubic-bezier(0.25, 0.8, 0.25, 1);
+            --header-height: 76px;
         }
 
         [data-theme="dark"] {
-            /* Colors - Dark Mode (Deep, Luxurious) */
-            --bg-body: #161817; 
-            --bg-card: #1E201F;
-            --bg-input: #161817;
-            --bg-subtle: #2A2D2B;
+            /* Colors - Dark Mode (Deep Midnight Navy) */
+            --bg-body: #0B1120;
+            --bg-card: #111827;
+            --bg-input: #0F172A;
+            --bg-subtle: #1E293B;
             
-            --brand-primary: #8FBCA3; /* Softened green for dark mode visibility */
-            --brand-primary-hover: #A8CEB8;
-            --brand-accent: #DBC1A0;
+            --brand-primary: #3B82F6;
+            --brand-primary-hover: #60A5FA;
+            --brand-navy: #020617;
+            --brand-accent: #38BDF8;
             
-            --text-main: #F4F4F4;
-            --text-muted: #A3A3A3;
-            --text-inverse: #161817;
+            --text-main: #F8FAFC;
+            --text-muted: #94A3B8;
+            --text-inverse: #FFFFFF;
             
-            --border-light: #333634;
-            --border-strong: #4A4D4B;
+            --border-light: #1E293B;
+            --border-strong: #334155;
             
-            --status-success-bg: rgba(35, 107, 66, 0.2);
-            --status-success-text: #8FBCA3;
-            --status-danger-bg: rgba(155, 44, 44, 0.2);
+            --status-success-bg: rgba(16, 185, 129, 0.15);
+            --status-success-text: #34D399;
+            --status-danger-bg: rgba(239, 68, 68, 0.15);
             --status-danger-text: #FCA5A5;
             
             --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.4);
             --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
-            --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.6);
+            --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.65);
         }
 
         /* RESETS & BASE */
@@ -1813,20 +1815,19 @@ if ($page === 'account') {
 
         /* HEADER & NAVIGATION */
         .top-banner {
-            background-color: var(--brand-primary);
-            color: var(--text-inverse);
+            background: linear-gradient(90deg, #0F172A 0%, #1E3A8A 50%, #0F172A 100%);
+            color: #FFFFFF;
             text-align: center;
             font-size: 12px;
             font-weight: 500;
-            letter-spacing: 1px;
-            padding: 8px 16px;
-            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            padding: 9px 16px;
         }
 
         header {
-            background-color: rgba(var(--bg-card), 0.95);
-            backdrop-filter: blur(10px);
-            -webkit-backdrop-filter: blur(10px);
+            background-color: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
             border-bottom: 1px solid var(--border-light);
             position: sticky;
             top: 0;
@@ -1834,7 +1835,11 @@ if ($page === 'account') {
             height: var(--header-height);
             display: flex;
             align-items: center;
-            transition: background-color 0.4s, border-color 0.4s;
+            box-shadow: 0 1px 0 rgba(15, 23, 42, 0.04);
+            transition: background-color 0.3s, border-color 0.3s;
+        }
+        [data-theme="dark"] header {
+            background-color: rgba(17, 24, 39, 0.92);
         }
 
         .nav-wrapper {
@@ -1874,7 +1879,7 @@ if ($page === 'account') {
         }
 
         .nav-link:hover, .nav-link.active {
-            color: var(--text-main);
+            color: var(--brand-primary);
         }
 
         .nav-link::after {
@@ -1883,8 +1888,9 @@ if ($page === 'account') {
             bottom: 0;
             left: 0;
             width: 0;
-            height: 1px;
-            background-color: var(--text-main);
+            height: 2px;
+            border-radius: 2px;
+            background-color: var(--brand-primary);
             transition: width 0.3s ease;
         }
 
@@ -1920,18 +1926,18 @@ if ($page === 'account') {
             position: absolute;
             top: -6px;
             right: -8px;
-            background-color: var(--brand-accent);
+            background-color: var(--brand-primary);
             color: #fff;
             font-size: 10px;
-            font-weight: 600;
+            font-weight: 700;
             height: 18px;
             min-width: 18px;
             border-radius: var(--radius-full);
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 0 4px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            padding: 0 5px;
+            box-shadow: 0 2px 6px rgba(29, 78, 216, 0.35);
         }
 
         .role-badge {
@@ -2017,15 +2023,14 @@ if ($page === 'account') {
             align-items: center;
             justify-content: center;
             gap: 8px;
-            padding: 12px 28px;
+            padding: 12px 24px;
             font-size: 14px;
-            font-weight: 500;
-            letter-spacing: 0.5px;
+            font-weight: 600;
+            letter-spacing: 0.2px;
             border-radius: var(--radius-sm);
             cursor: pointer;
             transition: var(--transition-smooth);
             border: 1px solid transparent;
-            text-transform: uppercase;
         }
         
         .btn-primary {
@@ -2104,7 +2109,7 @@ if ($page === 'account') {
         .form-control:focus {
             outline: none;
             border-color: var(--brand-primary);
-            box-shadow: 0 0 0 3px rgba(44, 74, 62, 0.1);
+            box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
         }
         .form-row {
             display: grid;
@@ -2115,72 +2120,155 @@ if ($page === 'account') {
         /* HERO SECTION */
         .hero {
             position: relative;
-            padding: 100px 24px;
+            margin-top: 28px;
+            padding: 72px 32px;
             text-align: center;
-            background-color: var(--bg-card);
-            border-bottom: 1px solid var(--border-light);
+            background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 55%, #1D4ED8 100%);
+            border-radius: var(--radius-lg);
+            color: #FFFFFF;
             overflow: hidden;
+            box-shadow: var(--shadow-md);
         }
         .hero::before {
             content: '';
             position: absolute;
-            top: 0; left: 0; right: 0; bottom: 0;
-            background: radial-gradient(circle at center, var(--bg-subtle) 0%, transparent 70%);
-            opacity: 0.6;
+            inset: 0;
+            background: radial-gradient(circle at 80% 20%, rgba(56, 189, 248, 0.22) 0%, transparent 55%),
+                        radial-gradient(circle at 15% 85%, rgba(59, 130, 246, 0.25) 0%, transparent 50%);
             z-index: 0;
         }
         .hero-content {
             position: relative;
             z-index: 1;
-            max-width: 800px;
+            max-width: 780px;
             margin: 0 auto;
         }
+        .hero-eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            color: #E0F2FE;
+            padding: 6px 14px;
+            border-radius: var(--radius-full);
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            margin-bottom: 20px;
+        }
         .hero h1 {
-            font-size: clamp(36px, 5vw, 56px);
-            margin-bottom: 24px;
-            letter-spacing: -1px;
+            font-size: clamp(32px, 5vw, 52px);
+            font-weight: 800;
+            color: #FFFFFF;
+            margin-bottom: 18px;
+            letter-spacing: -0.02em;
         }
         .hero p {
-            font-size: clamp(16px, 2vw, 20px);
-            color: var(--text-muted);
-            margin-bottom: 40px;
+            font-size: clamp(15px, 2vw, 18px);
+            color: #CBD5E1;
+            margin-bottom: 34px;
             max-width: 600px;
             margin-inline: auto;
+        }
+        .hero .btn-primary {
+            background-color: #FFFFFF;
+            color: #1E3A8A;
+        }
+        .hero .btn-primary:hover {
+            background-color: #EFF6FF;
+            color: #1D4ED8;
+        }
+        .hero .btn-outline {
+            border-color: rgba(255, 255, 255, 0.4);
+            color: #FFFFFF;
+        }
+        .hero .btn-outline:hover {
+            background-color: rgba(255, 255, 255, 0.12);
+            border-color: #FFFFFF;
+            color: #FFFFFF;
+        }
+
+        /* TRUST STRIP */
+        .trust-strip {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 16px;
+            margin-top: 24px;
+        }
+        .trust-item {
+            background: var(--bg-card);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-md);
+            padding: 18px 20px;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            box-shadow: var(--shadow-sm);
+        }
+        .trust-item i {
+            font-size: 24px;
+            color: var(--brand-primary);
+            background: var(--bg-subtle);
+            padding: 10px;
+            border-radius: var(--radius-sm);
+            flex-shrink: 0;
+        }
+        .trust-item h4 {
+            font-size: 14px;
+            font-weight: 700;
+            margin-bottom: 2px;
+        }
+        .trust-item span {
+            font-size: 12px;
+            color: var(--text-muted);
         }
 
         /* CATEGORIES */
         .section-title {
             text-align: center;
-            margin: 64px 0 40px;
+            margin: 56px 0 32px;
             font-size: 28px;
+            font-weight: 700;
+            letter-spacing: -0.01em;
         }
         .categories-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-            gap: 24px;
-            margin-bottom: 80px;
+            gap: 20px;
+            margin-bottom: 72px;
         }
         .cat-card {
             background-color: var(--bg-card);
             border: 1px solid var(--border-light);
-            border-radius: var(--radius-sm);
-            padding: 40px 24px;
+            border-radius: var(--radius-md);
+            padding: 32px 24px;
             text-align: center;
             transition: var(--transition-smooth);
+            box-shadow: var(--shadow-sm);
         }
         .cat-card:hover {
             transform: translateY(-4px);
-            border-color: var(--border-strong);
-            box-shadow: var(--shadow-sm);
+            border-color: var(--brand-primary);
+            box-shadow: var(--shadow-md);
         }
         .cat-icon {
-            font-size: 40px;
-            color: var(--brand-accent);
-            margin-bottom: 16px;
+            width: 64px;
+            height: 64px;
+            margin: 0 auto 16px;
+            border-radius: var(--radius-md);
+            background: var(--bg-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 30px;
+            color: var(--brand-primary);
         }
         .cat-name {
             font-family: var(--font-heading);
-            font-size: 18px;
+            font-size: 17px;
+            font-weight: 600;
             color: var(--text-main);
         }
 
@@ -2263,19 +2351,27 @@ if ($page === 'account') {
         /* PRODUCT GRID */
         .product-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-            gap: 32px;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 24px;
         }
         .product-card {
             display: flex;
             flex-direction: column;
-            background: transparent;
+            background: var(--bg-card);
+            border: 1px solid var(--border-light);
+            border-radius: var(--radius-md);
+            padding: 16px;
+            box-shadow: var(--shadow-sm);
             transition: var(--transition-smooth);
-            group: hover;
+        }
+        .product-card:hover {
+            transform: translateY(-4px);
+            border-color: var(--brand-primary);
+            box-shadow: var(--shadow-md);
         }
         .product-img-wrapper {
             position: relative;
-            background-color: var(--bg-card);
+            background-color: var(--bg-subtle);
             border: 1px solid var(--border-light);
             border-radius: var(--radius-sm);
             aspect-ratio: 1/1;
@@ -2283,7 +2379,7 @@ if ($page === 'account') {
             align-items: center;
             justify-content: center;
             overflow: hidden;
-            margin-bottom: 16px;
+            margin-bottom: 14px;
             transition: border-color 0.3s;
         }
         .product-img-wrapper img {
@@ -2291,9 +2387,6 @@ if ($page === 'account') {
             height: 100%;
             object-fit: cover;
             transition: transform 0.5s ease;
-        }
-        .product-card:hover .product-img-wrapper {
-            border-color: var(--border-strong);
         }
         .product-card:hover .product-img-wrapper img {
             transform: scale(1.05);
@@ -2560,12 +2653,52 @@ if ($page === 'account') {
         /* FOOTER */
         footer {
             margin-top: auto;
-            border-top: 1px solid var(--border-light);
-            background-color: var(--bg-card);
-            padding: 40px 0;
-            text-align: center;
-            color: var(--text-muted);
+            background-color: #0F172A;
+            color: #CBD5E1;
+            padding: 56px 0 32px;
             font-size: 14px;
+        }
+        .footer-grid {
+            display: grid;
+            grid-template-columns: 1.6fr 1fr 1fr 1.2fr;
+            gap: 40px;
+            padding-bottom: 36px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            text-align: left;
+        }
+        @media (max-width: 900px) {
+            .footer-grid { grid-template-columns: 1fr 1fr; }
+        }
+        @media (max-width: 540px) {
+            .footer-grid { grid-template-columns: 1fr; }
+        }
+        .footer-heading {
+            font-family: var(--font-heading);
+            color: #FFFFFF;
+            font-size: 14px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+            margin-bottom: 16px;
+        }
+        .footer-links {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .footer-links a:hover {
+            color: #60A5FA;
+        }
+        .footer-bottom {
+            padding-top: 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            font-size: 13px;
+            color: #94A3B8;
         }
 
         /* UPGRADED E-COMMERCE COMPONENTS (Variations, Badges, Pagination, Price Tags) */
@@ -2808,7 +2941,7 @@ if ($page === 'account') {
             transition: background 0.2s ease;
         }
         .matrix-row:hover {
-            background: rgba(44, 74, 62, 0.02);
+            background: rgba(29, 78, 216, 0.03);
         }
         .matrix-sku-preview {
             font-size: 12px;
@@ -3006,13 +3139,45 @@ if ($page === 'account') {
         ?>
             <section class="hero">
                 <div class="hero-content">
-                    <h1>The Art of Fine Stationery</h1>
-                    <p>Discover our curated collection of premium journals, exquisite writing instruments, and elegant desk accessories designed to inspire your thoughts.</p>
-                    <div style="display: flex; gap: 16px; justify-content: center; flex-wrap: wrap;">
-                        <a href="index.php?p=shop" class="btn btn-primary">Shop the Collection</a>
+                    <div class="hero-eyebrow"><i class="ph ph-buildings"></i> Wholesale &amp; Retail Stationery</div>
+                    <h1>Premium Stationery &amp; Corporate Supplies</h1>
+                    <p>Explore our curated catalog of office essentials, fine writing instruments, and bulk commercial stationery with live warehouse availability.</p>
+                    <div style="display: flex; gap: 14px; justify-content: center; flex-wrap: wrap;">
+                        <a href="index.php?p=shop" class="btn btn-primary"><i class="ph ph-storefront"></i> Shop Collection</a>
                         <?php if(!$isLoggedIn): ?>
-                            <a href="index.php?p=wholesaler-request" class="btn btn-outline">Corporate Accounts</a>
+                            <a href="index.php?p=wholesaler-request" class="btn btn-outline"><i class="ph ph-briefcase"></i> Corporate Accounts</a>
                         <?php endif; ?>
+                    </div>
+                </div>
+            </section>
+
+            <section class="trust-strip">
+                <div class="trust-item">
+                    <i class="ph ph-package"></i>
+                    <div>
+                        <h4>Live Warehouse Stock</h4>
+                        <span>Real-time inventory sync</span>
+                    </div>
+                </div>
+                <div class="trust-item">
+                    <i class="ph ph-chart-line-up"></i>
+                    <div>
+                        <h4>Volume Tier Pricing</h4>
+                        <span>Exclusive B2B bulk rates</span>
+                    </div>
+                </div>
+                <div class="trust-item">
+                    <i class="ph ph-truck"></i>
+                    <div>
+                        <h4>Fast Dispatch</h4>
+                        <span>Island-wide commercial delivery</span>
+                    </div>
+                </div>
+                <div class="trust-item">
+                    <i class="ph ph-shield-check"></i>
+                    <div>
+                        <h4>Direct ERP Integration</h4>
+                        <span>Instant order confirmation</span>
                     </div>
                 </div>
             </section>
@@ -4747,10 +4912,60 @@ if ($page === 'account') {
 
     <footer>
         <div class="container">
-            <div style="font-family: var(--font-heading); font-size: 20px; color: var(--text-main); margin-bottom: 16px;">
-                <i class="ph-light ph-feather" style="color: var(--brand-accent);"></i> <?= htmlspecialchars($companyName) ?>
+            <div class="footer-grid">
+                <div>
+                    <div style="font-family: var(--font-heading); font-size: 20px; font-weight: 700; color: #FFFFFF; margin-bottom: 12px; display: flex; align-items: center; gap: 10px;">
+                        <i class="ph-fill ph-feather" style="color: #60A5FA;"></i> <?= htmlspecialchars($companyName) ?>
+                    </div>
+                    <p style="color: #94A3B8; line-height: 1.7; max-width: 320px;">
+                        Your trusted partner for wholesale and retail stationery, office essentials, and corporate supply fulfillment.
+                    </p>
+                </div>
+                <div>
+                    <div class="footer-heading">Storefront</div>
+                    <ul class="footer-links">
+                        <li><a href="index.php?p=home">Home</a></li>
+                        <li><a href="index.php?p=shop">All Collections</a></li>
+                        <?php if ($userRole === 'wholesaler'): ?>
+                            <li><a href="index.php?p=quick-order">B2B Quick Order</a></li>
+                        <?php else: ?>
+                            <li><a href="index.php?p=wholesaler-request">Corporate Accounts</a></li>
+                        <?php endif; ?>
+                        <li><a href="index.php?p=cart">Shopping Bag</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <div class="footer-heading">Account</div>
+                    <ul class="footer-links">
+                        <?php if ($isLoggedIn): ?>
+                            <li><a href="index.php?p=account">My Account &amp; Orders</a></li>
+                            <li><a href="index.php?logout=1">Sign Out</a></li>
+                        <?php else: ?>
+                            <li><a href="index.php?p=login">Sign In</a></li>
+                            <li><a href="index.php?p=register-retail">Create Retail Account</a></li>
+                            <li><a href="index.php?p=wholesaler-request">Apply for Wholesale</a></li>
+                        <?php endif; ?>
+                    </ul>
+                </div>
+                <div>
+                    <div class="footer-heading">Contact</div>
+                    <ul class="footer-links" style="color: #94A3B8;">
+                        <?php if (!empty($companyEmail)): ?>
+                            <li><i class="ph ph-envelope-simple" style="color:#60A5FA;"></i> <?= htmlspecialchars($companyEmail) ?></li>
+                        <?php endif; ?>
+                        <?php if (!empty($companyPhone)): ?>
+                            <li><i class="ph ph-phone" style="color:#60A5FA;"></i> <?= htmlspecialchars($companyPhone) ?></li>
+                        <?php endif; ?>
+                        <?php if (!empty($companyAddress)): ?>
+                            <li><i class="ph ph-map-pin" style="color:#60A5FA;"></i> <?= htmlspecialchars($companyAddress) ?></li>
+                        <?php endif; ?>
+                    </ul>
+                </div>
             </div>
-            <p>&copy; <?= date('Y') ?> <?= htmlspecialchars($companyName) ?>. All rights reserved.</p>
+            <div class="footer-bottom">
+                <span>&copy; <?= date('Y') ?> <?= htmlspecialchars($companyName) ?>. All rights reserved.</span>
+                <span>Wholesale &amp; Retail E-Commerce Portal</span>
+            </div>
         </div>
     </footer>
 
