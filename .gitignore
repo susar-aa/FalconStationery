@@ -2,3 +2,4 @@
 curtiss_erp.sql
 *.sql
 !schema_update.sql
+public/shop/storage/logs/*.log
