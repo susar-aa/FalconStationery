@@ -62,7 +62,13 @@ class SalesController extends Controller {
      * Display all sales invoices with search, filtering, and pagination
      */
     public function index() {
-        $limit = 10;
+        $this->checkPermission('sales', 'view');
+        $csrfToken = $this->generateCsrfToken();
+
+        $limit = isset($_GET['limit']) ? intval($_GET['limit']) : 25;
+        if ($limit < 5) $limit = 25;
+        if ($limit > 1000) $limit = 1000;
+
         $page = isset($_GET['page']) ? intval($_GET['page']) : 1;
         if ($page < 1) $page = 1;
         $offset = ($page - 1) * $limit;
@@ -147,6 +153,17 @@ class SalesController extends Controller {
         $this->db->bind(':offset', $offset, PDO::PARAM_INT);
         $invoices = $this->db->resultSet() ?: [];
 
+        // Fetch KPI stats
+        $statsQuery = "SELECT 
+            COUNT(*) as total_invoices,
+            COALESCE(SUM(i.total_amount), 0) as total_amount,
+            SUM(CASE WHEN i.status = 'Unpaid' THEN 1 ELSE 0 END) as unpaid_count,
+            COALESCE(SUM(CASE WHEN i.status = 'Unpaid' THEN i.total_amount ELSE 0 END), 0) as unpaid_amount
+        FROM invoices i 
+        WHERE (i.stock_status IS NULL OR i.stock_status = 'deducted')";
+        $this->db->query($statsQuery);
+        $stats = $this->db->single();
+
         // Fetch customers for filter dropdown
         $this->db->query("SELECT id, name FROM customers ORDER BY name ASC");
         $customers = $this->db->resultSet() ?: [];
@@ -165,9 +182,12 @@ class SalesController extends Controller {
             'end_date' => $endDate,
             'customer_id' => $customerId,
             'status' => $status,
+            'limit' => $limit,
             'page' => $page,
             'total_pages' => $totalPages,
             'total_records' => $totalRecords,
+            'stats' => $stats,
+            'csrf_token' => $csrfToken,
             'content_view' => 'sales/list'
         ];
 
@@ -180,12 +200,18 @@ class SalesController extends Controller {
      * to keep existing UI scripts fully functional without any changes.
      */
     public function create() {
+        $this->checkPermission('sales', 'create_edit');
+        $csrfToken = $this->generateCsrfToken();
+
         // Fetch all items from local ERP Database
         $items = $this->itemModel->getAllItems();
+        $itemIds = array_map(function($i) { return (int)$i->id; }, $items);
+        $variationsByItem = $this->itemModel->getVariationsForItems($itemIds);
 
         // Backend intercept: Ensure all possible price properties are completely populated
         // This solves empty price display issues if the UI refers to alternative property keys.
         foreach ($items as $key => $item) {
+            $item->variations = $variationsByItem[$item->id] ?? [];
             $billingPrice = 0.00;
 
             if (is_object($item)) {
@@ -326,7 +352,8 @@ class SalesController extends Controller {
             'editing_invoice' => $editingInvoice,
             'editing_items' => $editingItems,
             'from_sales_order_id' => $fromSalesOrderId,
-            'from_so_route_id' => $fromSoRouteId
+            'from_so_route_id' => $fromSoRouteId,
+            'csrf_token' => $csrfToken
         ];
         $this->view('sales/index', $data);
     }
@@ -335,7 +362,11 @@ class SalesController extends Controller {
      * Process and store invoices or sales orders
      */
     public function store() {
+        $this->checkPermission('sales', 'create_edit');
+
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $this->validateCsrfOrDie();
+
             // Check for max_input_vars truncation safety gate
             $maxInputVars = intval(ini_get('max_input_vars'));
             $postCount = count($_POST, COUNT_RECURSIVE);
@@ -357,7 +388,24 @@ class SalesController extends Controller {
             $customerId = intval($_POST['customer_id'] ?? 0);
             $type = $_POST['type'] ?? 'invoice';
             $editingId = intval($_POST['editing_invoice_id'] ?? 0);
+            $repName = trim($_POST['rep_name'] ?? '');
+            $invoiceDate = !empty($_POST['invoice_date']) ? trim($_POST['invoice_date']) : date('Y-m-d');
             $repRouteId = !empty($_POST['rep_route_id']) ? intval($_POST['rep_route_id']) : null;
+
+            // If a Sales Rep was selected or changed in the dropdown, resolve or link their route
+            try {
+                if (!empty($repName)) {
+                    $resolvedRouteId = $this->getOrCreateRouteForRep($repName, $invoiceDate);
+                    if ($resolvedRouteId) {
+                        $repRouteId = $resolvedRouteId;
+                    }
+                } else {
+                    // If rep was explicitly cleared to blank
+                    $repRouteId = null;
+                }
+            } catch (Throwable $e) {
+                error_log("SalesController::store - Route resolution notice: " . $e->getMessage());
+            }
 
             // Resolve whether this record is in invoices table or sales_orders table
             $isInvoiceTable = false;
@@ -736,7 +784,7 @@ class SalesController extends Controller {
                     $invoiceData = [
                         'customer_id' => $customerId,
                         'invoice_number' => $invoiceNumber,
-                        'invoice_date' => $_POST['invoice_date'] ?? date('Y-m-d'),
+                        'invoice_date' => $invoiceDate,
                         'due_date' => $_POST['due_date'] ?? date('Y-m-d'),
                         'payment_term_id' => !empty($_POST['payment_term_id']) ? intval($_POST['payment_term_id']) : null,
                         'subtotal' => $subtotal,
@@ -744,6 +792,7 @@ class SalesController extends Controller {
                         'global_discount_type' => $globalDiscountType,
                         'notes' => trim($_POST['notes'] ?? ''),
                         'rep_route_id' => $repRouteId,
+                        'rep_name' => $repName,
                         'grand_total' => $grandTotal + $taxAmount,
                         'stock_status' => 'deducted',
                         'tax_amount' => $taxAmount,
@@ -913,7 +962,7 @@ class SalesController extends Controller {
                         }
                     }
 
-                } catch (Exception $e) {
+                } catch (Throwable $e) {
                     $_SESSION['flash_error'] = "Accounting Engine Error: " . $e->getMessage();
                     header('Location: ' . APP_URL . '/sales/create' . ($editingId ? '?id='.$editingId : ''));
                     exit;
@@ -946,11 +995,14 @@ class SalesController extends Controller {
             }
         }
 
-        // Fetch all items for catalog
+        // Fetch all items for catalog with batch-preloaded variations (prevent N+1 queries)
         $items = $this->itemModel->getAllItems();
+        $itemIds = array_map(function($i) { return (int)$i->id; }, $items);
+        $variationsByItem = $this->itemModel->getVariationsForItems($itemIds);
 
         // Standardize wholesale pricing for catalog items
         foreach ($items as $key => $item) {
+            $item->variations = $variationsByItem[$item->id] ?? [];
             $billingPrice = 0.00;
             if (is_object($item)) {
                 if (isset($item->wholesale_price) && floatval($item->wholesale_price) > 0) {
@@ -959,9 +1011,17 @@ class SalesController extends Controller {
                     $billingPrice = floatval($item->selling_price);
                 } elseif (isset($item->price) && floatval($item->price) > 0) {
                     $billingPrice = floatval($item->price);
+                } elseif (isset($item->regular_price) && floatval($item->regular_price) > 0) {
+                    $billingPrice = floatval($item->regular_price);
                 }
-                $item->selling_price = $billingPrice;
-                $item->price = $billingPrice;
+                $item->selling_price   = $billingPrice;
+                $item->price           = $billingPrice;
+                $item->regular_price   = $billingPrice;
+                $item->sale_price      = $billingPrice;
+                $item->wholesale_price = $billingPrice;
+                $item->b2b_price       = $billingPrice;
+                $item->unit_price      = $billingPrice;
+                $item->rate            = $billingPrice;
             }
         }
 
@@ -1035,6 +1095,43 @@ class SalesController extends Controller {
             die("Record not found. ID: {$id}, Type: {$type}");
         }
 
+        // Guarantee rep_name is resolved on the editing object from route or creator
+        if (empty($inv->rep_name)) {
+            if (!empty($inv->rep_route_id)) {
+                $this->db->query("SELECT CONCAT(e.first_name, ' ', e.last_name) as rep_name 
+                                  FROM rep_daily_routes r 
+                                  JOIN users u ON r.user_id = u.id 
+                                  JOIN employees e ON u.employee_id = e.id 
+                                  WHERE r.id = :route_id LIMIT 1");
+                $this->db->bind(':route_id', $inv->rep_route_id);
+                $repRow = $this->db->single();
+                if ($repRow && !empty($repRow->rep_name)) {
+                    $inv->rep_name = trim($repRow->rep_name);
+                } else {
+                    $this->db->query("SELECT u.username as rep_name 
+                                      FROM rep_daily_routes r 
+                                      JOIN users u ON r.user_id = u.id 
+                                      WHERE r.id = :route_id LIMIT 1");
+                    $this->db->bind(':route_id', $inv->rep_route_id);
+                    $uRow = $this->db->single();
+                    if ($uRow && !empty($uRow->rep_name)) {
+                        $inv->rep_name = trim($uRow->rep_name);
+                    }
+                }
+            }
+            if (empty($inv->rep_name) && !empty($inv->created_by)) {
+                $this->db->query("SELECT CONCAT(e.first_name, ' ', e.last_name) as rep_name 
+                                  FROM users u 
+                                  JOIN employees e ON u.employee_id = e.id 
+                                  WHERE u.id = :user_id LIMIT 1");
+                $this->db->bind(':user_id', $inv->created_by);
+                $userRow = $this->db->single();
+                if ($userRow && !empty($userRow->rep_name)) {
+                    $inv->rep_name = trim($userRow->rep_name);
+                }
+            }
+        }
+
         $type = $actualType;
 
         // Fetch all payment terms
@@ -1045,6 +1142,8 @@ class SalesController extends Controller {
         $discountModel = $this->model('DiscountRule');
         $activeDiscountRules = $discountModel->getActiveRules();
 
+        $csrfToken = $this->generateCsrfToken();
+
         $data = [
             'title' => ($type === 'sales_order' || (isset($inv->stock_status) && $inv->stock_status === 'reserved')) ? 'Edit Sales Order' : 'Edit Bill & Invoice',
             'catalog_items' => $items,
@@ -1054,7 +1153,8 @@ class SalesController extends Controller {
             'editing_items' => $editingItems,
             'invoice_number' => $inv->invoice_number,
             'type' => $type,
-            'active_discount_rules' => $activeDiscountRules
+            'active_discount_rules' => $activeDiscountRules,
+            'csrf_token' => $csrfToken
         ];
 
         $this->view('sales/index', $data);
@@ -1192,10 +1292,13 @@ class SalesController extends Controller {
      * Delete an Invoice or Route Sales Order with administrative authentication
      */
     public function delete($id = null) {
+        $this->checkPermission('sales', 'delete');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             header('Location: ' . APP_URL . '/sales');
             exit;
         }
+
+        $this->validateCsrfOrDie();
 
         $isAjax = isset($_POST['is_ajax']) || (isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest');
         
@@ -1318,6 +1421,11 @@ class SalesController extends Controller {
      * Convert an Invoice back to a Sales Order and restock the deducted inventory.
      */
     public function convert_to_so($id = null) {
+        $this->checkPermission('sales', 'create_edit');
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $this->validateCsrfOrDie();
+        }
+
         if (!$id) {
             $_SESSION['flash_error'] = "Invoice ID is missing!";
             header('Location: ' . APP_URL . '/sales');
@@ -1468,10 +1576,13 @@ class SalesController extends Controller {
      * Process bulk action (edit dates, change reps, or delete) on multiple invoices.
      */
     public function bulk_action() {
+        $this->checkPermission('sales', 'create_edit');
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             header('Location: ' . APP_URL . '/sales');
             exit;
         }
+
+        $this->validateCsrfOrDie();
 
         $ids = $_POST['ids'] ?? [];
         $action = $_POST['bulk_action'] ?? '';
@@ -1609,43 +1720,42 @@ class SalesController extends Controller {
      * Get or create daily route for a representative name and date.
      */
     private function getOrCreateRouteForRep($repName, $date) {
-        $this->db->query("SELECT u.id as user_id 
-                          FROM users u 
-                          JOIN employees e ON u.employee_id = e.id 
-                          WHERE CONCAT(e.first_name, ' ', e.last_name) = :rep_name LIMIT 1");
-        $this->db->bind(':rep_name', $repName);
-        $userRow = $this->db->single();
-        if (!$userRow) {
-            $this->db->query("SELECT id as user_id FROM users WHERE username = :rep_name LIMIT 1");
-            $this->db->bind(':rep_name', $repName);
-            $userRow = $this->db->single();
-        }
-        
-        if (!$userRow) {
+        if (empty($repName)) {
             return null;
         }
-        
-        $userId = $userRow->user_id;
-        $dateStr = date('Y-m-d', strtotime($date));
-        
-        $this->db->query("SELECT id FROM rep_daily_routes WHERE user_id = :user_id AND DATE(start_time) = :date LIMIT 1");
-        $this->db->bind(':user_id', $userId);
-        $this->db->bind(':date', $dateStr);
-        $routeRow = $this->db->single();
-        if ($routeRow) {
-            return $routeRow->id;
+
+        try {
+            $this->db->query("SELECT u.id as user_id 
+                              FROM users u 
+                              JOIN employees e ON u.employee_id = e.id 
+                              WHERE CONCAT(TRIM(e.first_name), ' ', TRIM(e.last_name)) = :rep_name 
+                                 OR e.first_name = :rep_name 
+                                 OR u.username = :rep_name 
+                              LIMIT 1");
+            $this->db->bind(':rep_name', $repName);
+            $userRow = $this->db->single();
+            if (!$userRow) {
+                return null;
+            }
+            
+            $userId = $userRow->user_id;
+            $dateStr = date('Y-m-d', strtotime($date));
+            
+            $this->db->query("SELECT id FROM rep_daily_routes WHERE user_id = :user_id AND DATE(start_time) = :date LIMIT 1");
+            $this->db->bind(':user_id', $userId);
+            $this->db->bind(':date', $dateStr);
+            $routeRow = $this->db->single();
+            if ($routeRow) {
+                return $routeRow->id;
+            }
+            
+            // For office/direct invoicing, do not force-insert a fake mobile GPS route if none was started.
+            // Linking rep_route_id = null while preserving rep_name on the invoice prevents DB schema mismatch crashes.
+            return null;
+        } catch (Throwable $e) {
+            error_log("SalesController::getOrCreateRouteForRep notice: " . $e->getMessage());
+            return null;
         }
-        
-        $routeName = $repName . " Route - " . $dateStr;
-        $startTime = $dateStr . " 08:00:00";
-        $this->db->query("INSERT INTO rep_daily_routes (user_id, route_name, start_time, status) 
-                          VALUES (:user_id, :route_name, :start_time, 'Active')");
-        $this->db->bind(':user_id', $userId);
-        $this->db->bind(':route_name', $routeName);
-        $this->db->bind(':start_time', $startTime);
-        $this->db->execute();
-        
-        return $this->db->lastInsertId();
     }
 
     /**

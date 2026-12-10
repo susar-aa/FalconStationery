@@ -10,7 +10,7 @@ class InventoryController extends Controller {
             header('Location: ' . APP_URL . '/auth/login');
             exit;
         }
-        
+        $this->generateCsrfToken();
         $this->itemModel = $this->model('Item');
         $this->categoryModel = $this->model('Category');
         $this->db = new Database(); // Added to check for database relations
@@ -104,6 +104,7 @@ class InventoryController extends Controller {
             'max_price' => isset($_GET['max_price']) && $_GET['max_price'] !== '' ? floatval($_GET['max_price']) : '',
             'stock_status' => isset($_GET['stock_status']) ? trim($_GET['stock_status']) : '',
             'category_id' => isset($_GET['category_id']) && $_GET['category_id'] !== '' ? intval($_GET['category_id']) : '',
+            'supplier_id' => isset($_GET['supplier_id']) && $_GET['supplier_id'] !== '' ? intval($_GET['supplier_id']) : '',
             'status' => isset($_GET['status']) ? trim($_GET['status']) : ''
         ];
 
@@ -117,12 +118,18 @@ class InventoryController extends Controller {
         $items = $this->itemModel->getItemsPaged($perPage, $offset, $filters);
         $stats = $this->itemModel->getStockStats();
         $categories = $this->categoryModel->getCategories();
+        $vendors = $this->getVendorsDropdown();
+
+        $itemIds = array_map(function($i) { return (int)$i->id; }, $items);
+        $variationsByItem = $this->itemModel->getVariationsForItems($itemIds);
 
         $data = [
             'items' => $items,
+            'variations_by_item' => $variationsByItem,
             'stats' => $stats,
             'filters' => $filters,
             'categories' => $categories,
+            'vendors' => $vendors,
             'pagination' => [
                 'current_page' => $page,
                 'per_page' => $perPage,
@@ -2249,21 +2256,32 @@ class InventoryController extends Controller {
         $this->checkPermission('inventory', 'create_edit');
         $id = intval($id);
         $status = $_POST['status'] ?? $_GET['status'] ?? null;
+        if (!$status) {
+            $input = json_decode(file_get_contents('php://input'), true);
+            $status = $input['status'] ?? null;
+        }
 
         $res = $this->itemModel->toggleStatus($id, $status);
 
         $this->logActivity(
             'Product Status Toggle',
             'Inventory',
-            "Updated operational status for product #{$id}.",
+            "Updated operational status for product #{$id} to " . ($status ?? 'toggled') . ".",
             $id
         );
 
-        $isAjax = isset($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest' || isset($_GET['ajax']) || (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false);
+        $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') || 
+                  isset($_GET['ajax']) || 
+                  (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false) ||
+                  $_SERVER['REQUEST_METHOD'] === 'POST';
 
         if ($isAjax) {
             header('Content-Type: application/json');
-            echo json_encode(['success' => (bool)$res, 'message' => $res ? 'Status updated successfully!' : 'Failed to update status.']);
+            echo json_encode([
+                'success' => (bool)$res,
+                'status' => $status,
+                'message' => $res ? 'Status updated successfully!' : 'Failed to update status.'
+            ]);
             exit;
         }
 

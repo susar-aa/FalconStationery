@@ -441,11 +441,20 @@ class DriverDashboardController extends Controller {
                 foreach ($postData['deliveries'] as $del) {
                     $invoiceId = intval($del['invoice_id'] ?? 0);
                     $status = $del['delivery_status'] ?? 'Delivered';
+                    if ($invoiceId <= 0) continue;
+
+                    // Idempotency / Immutability Guard: Skip if invoice is already Paid, Voided, Cancelled, or already Delivered
+                    $existingInv = $billingModel->getInvoiceDetails($invoiceId);
+                    if (!$existingInv) continue;
+                    if (in_array($existingInv->status ?? '', ['Paid', 'Voided', 'Cancelled'], true) || in_array($existingInv->delivery_status ?? '', ['Delivered', 'Cancelled'], true)) {
+                        file_put_contents($logPath, "[" . date('Y-m-d H:i:s') . "] Skipping delivery update for Invoice ID {$invoiceId} (already {$existingInv->status} / {$existingInv->delivery_status})\n", FILE_APPEND);
+                        continue;
+                    }
                     
                     $oldValues = null;
                     try {
                         $oldValues = [
-                            'invoice' => $billingModel->getInvoiceDetails($invoiceId),
+                            'invoice' => $existingInv,
                             'items' => $billingModel->getInvoiceItems($invoiceId)
                         ];
                     } catch (Exception $e) {}
@@ -453,7 +462,7 @@ class DriverDashboardController extends Controller {
                     // Update overall invoice delivery status
                     $billingModel->updateInvoiceDeliveryStatus($invoiceId, $status);
                     
-                    if (isset($del['items']) && is_array($del['items'])) {
+                    if (isset($del['items']) && is_array($del['items']) && $status !== 'Cancelled') {
                         foreach ($del['items'] as $item) {
                             $itemId = intval($item['server_item_id'] ?? 0);
                             $qty = floatval($item['delivered_qty'] ?? 0);
@@ -490,6 +499,17 @@ class DriverDashboardController extends Controller {
                     $amount = floatval($pmt['amount'] ?? 0);
                     
                     if ($customerId > 0 && $amount > 0) {
+                        // Idempotency Guard: Prevent duplicate payment creation on mobile network retries
+                        $db->query("SELECT id FROM pending_collections WHERE customer_id = :cid AND route_id = :rid AND payment_method = :pm AND ABS(amount - :amt) < 0.01 AND DATE(created_at) = CURDATE() LIMIT 1");
+                        $db->bind(':cid', $customerId);
+                        $db->bind(':rid', $routeId);
+                        $db->bind(':pm', $method);
+                        $db->bind(':amt', $amount);
+                        if ($db->single()) {
+                            file_put_contents($logPath, "[" . date('Y-m-d H:i:s') . "] Idempotency Guard: Skipping duplicate driver payment for customer={$customerId}, route={$routeId}, method={$method}, amount={$amount}\n", FILE_APPEND);
+                            continue;
+                        }
+
                         $collections = [
                             'cash' => $method === 'Cash' ? $amount : 0,
                             'bank' => ($method === 'Bank' || $method === 'Bank Transfer') ? $amount : 0,
@@ -524,52 +544,35 @@ class DriverDashboardController extends Controller {
         }
     }
 
-    // Helper to auto-apply customer payments to non-voided invoices in chronological (FIFO) order
+    // Helper to safely sync invoice statuses based on actual payment allocations (never blindly overwrite)
     private function autoApplyPaymentsToInvoices($customerId, $db = null) {
         $dbToUse = $db ?: new Database();
-        
-        // Sum both active finalized payments and pending collections on current routes
+
         $dbToUse->query("
-            SELECT (
-                SELECT COALESCE(SUM(amount), 0) 
-                FROM customer_payments 
-                WHERE customer_id = :cid AND (status IS NULL OR status = 'Active')
-            ) + (
-                SELECT COALESCE(SUM(amount), 0) 
-                FROM pending_collections 
-                WHERE customer_id = :cid2 AND status = 'Pending'
-            ) as total_paid
+            SELECT i.id,
+                   (i.total_amount - COALESCE(CASE WHEN i.global_discount_type = '%' THEN (i.total_amount * i.global_discount_val / 100) ELSE i.global_discount_val END, 0) + COALESCE(i.tax_amount, 0)) as true_grand_total,
+                   i.status,
+                   i.delivery_status,
+                   COALESCE((SELECT SUM(cpa.amount) FROM customer_payment_allocations cpa WHERE cpa.invoice_id = i.id AND cpa.is_reversed = 0), 0) as allocated_paid
+            FROM invoices i
+            WHERE i.customer_id = :cid AND i.status NOT IN ('Voided', 'Cancelled')
+            ORDER BY i.invoice_date ASC, i.id ASC
         ");
         $dbToUse->bind(':cid', $customerId);
-        $dbToUse->bind(':cid2', $customerId);
-        $rowPaid = $dbToUse->single();
-        $totalPaid = $rowPaid ? floatval($rowPaid->total_paid) : 0.0;
-        
-        $dbToUse->query("
-            SELECT id, 
-                   (total_amount - COALESCE(CASE WHEN global_discount_type = '%' THEN (total_amount * global_discount_val / 100) ELSE global_discount_val END, 0) + COALESCE(tax_amount, 0)) as true_grand_total,
-                   status,
-                   delivery_status
-            FROM invoices
-            WHERE customer_id = :cid AND status != 'Voided'
-            ORDER BY invoice_date ASC, id ASC
-        ");
-        $dbToUse->bind(':cid', $customerId);
-        $invoices = $dbToUse->resultSet();
-        
-        $remainingPaid = $totalPaid;
+        $invoices = $dbToUse->resultSet() ?: [];
+
         foreach ($invoices as $inv) {
-            // Postponed or Cancelled invoices must not be marked Paid, and should not consume payments
             if ($inv->delivery_status === 'Cancelled' || $inv->delivery_status === 'Postponed') {
                 $newStatus = 'Unpaid';
             } else {
                 $grandTotal = floatval($inv->true_grand_total);
-                if ($remainingPaid >= $grandTotal - 0.01 && $grandTotal > 0) {
+                $allocated = floatval($inv->allocated_paid);
+                if ($grandTotal > 0 && $allocated >= $grandTotal - 0.01) {
                     $newStatus = 'Paid';
-                    $remainingPaid -= $grandTotal;
+                } elseif ($allocated > 0.01) {
+                    $newStatus = 'Partially Paid';
                 } else {
                     $newStatus = 'Unpaid';
-                    $remainingPaid = 0;
                 }
             }
             if ($inv->status !== $newStatus) {

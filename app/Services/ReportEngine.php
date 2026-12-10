@@ -28,6 +28,8 @@ class ReportEngine {
         return [
             // 1. Inventory Reports
             'stock_summary' => [
+                'description' => 'Stock Level, cost, retail price, and total inventory valuation across products.',
+                'icon' => 'ph-boxes',
                 'title' => 'Stock Summary',
                 'category' => 'inventory',
                 'filters' => ['product', 'category', 'warehouse', 'brand'],
@@ -52,6 +54,8 @@ class ReportEngine {
                           WHERE 1=1 /*WHERE_CLAUSE*/"
             ],
             'stock_balance' => [
+                'description' => 'Current physical inventory levels organized by warehouse and product.',
+                'icon' => 'ph-warehouse',
                 'title' => 'Stock Balance Report',
                 'category' => 'inventory',
                 'filters' => ['product', 'warehouse', 'category', 'brand'],
@@ -67,6 +71,8 @@ class ReportEngine {
                           WHERE 1=1 /*WHERE_CLAUSE*/"
             ],
             'stock_movement' => [
+                'description' => 'Audit log of stock in/out delta movements, activity types, and resulting balances.',
+                'icon' => 'ph-arrows-left-right',
                 'title' => 'Stock Movement Report',
                 'category' => 'inventory',
                 'filters' => ['date_range', 'product', 'warehouse', 'category'],
@@ -87,6 +93,8 @@ class ReportEngine {
                           WHERE 1=1 /*WHERE_CLAUSE*/"
             ],
             'stock_ledger' => [
+                'description' => 'Continuous chronological stock ledger with running balance per SKU.',
+                'icon' => 'ph-notebook',
                 'title' => 'Stock Ledger',
                 'category' => 'inventory',
                 'filters' => ['date_range', 'product', 'warehouse', 'category'],
@@ -107,6 +115,8 @@ class ReportEngine {
                           WHERE 1=1 /*WHERE_CLAUSE*/"
             ],
             'stock_aging' => [
+                'description' => 'Holding age analysis of inventory items and capital locked in stock.',
+                'icon' => 'ph-hourglass-medium',
                 'title' => 'Stock Aging Report',
                 'category' => 'inventory',
                 'filters' => ['product', 'warehouse', 'category', 'brand'],
@@ -127,6 +137,8 @@ class ReportEngine {
                           WHERE COALESCE(i.quantity_on_hand, 0) > 0 /*WHERE_CLAUSE*/"
             ],
             'inventory_valuation' => [
+                'description' => 'Physical stock valuation based on weighted average and standard unit costs.',
+                'icon' => 'ph-coins',
                 'title' => 'Inventory Valuation',
                 'category' => 'inventory',
                 'filters' => ['product', 'category', 'warehouse', 'brand'],
@@ -145,6 +157,8 @@ class ReportEngine {
                           WHERE 1=1 /*WHERE_CLAUSE*/"
             ],
             'reorder_level' => [
+                'description' => 'Stock items at or below minimum reorder thresholds requiring procurement.',
+                'icon' => 'ph-bell-ringing',
                 'title' => 'Reorder Level Report',
                 'category' => 'inventory',
                 'filters' => ['product', 'category', 'warehouse'],
@@ -163,6 +177,8 @@ class ReportEngine {
                           WHERE COALESCE(i.quantity_on_hand, 0) <= COALESCE(i.minimum_stock_level, i.alert_qty, 10) /*WHERE_CLAUSE*/"
             ],
             'negative_stock' => [
+                'description' => 'Items with negative physical stock balances requiring stock adjustments.',
+                'icon' => 'ph-warning-octagon',
                 'title' => 'Negative Stock Report',
                 'category' => 'inventory',
                 'filters' => ['product', 'warehouse', 'category'],
@@ -177,6 +193,8 @@ class ReportEngine {
                           WHERE COALESCE(i.quantity_on_hand, 0) < 0 /*WHERE_CLAUSE*/"
             ],
             'damaged_stock' => [
+                'description' => 'Damage write-offs and shrinkage adjustments with valuation and reasons.',
+                'icon' => 'ph-trash',
                 'title' => 'Damaged Stock / Adjustments',
                 'category' => 'inventory',
                 'filters' => ['date_range', 'product', 'warehouse', 'category'],
@@ -198,6 +216,8 @@ class ReportEngine {
                           WHERE sl.transaction_type IN ('Damage', 'Adjustment') AND sl.quantity_out > 0 /*WHERE_CLAUSE*/"
             ],
             'batch_lot' => [
+                'description' => 'Batch and lot tracking with quantity remaining and expiration status.',
+                'icon' => 'ph-fingerprint',
                 'title' => 'Batch / Lot Tracking Report',
                 'category' => 'inventory',
                 'filters' => ['product', 'status'],
@@ -218,6 +238,8 @@ class ReportEngine {
                           WHERE 1=1 /*WHERE_CLAUSE*/"
             ],
             'product_movement_analysis' => [
+                'description' => 'Product inflow vs outflow analysis and net stock change per item.',
+                'icon' => 'ph-chart-bar',
                 'title' => 'Product Movement Analysis',
                 'category' => 'inventory',
                 'filters' => ['product', 'category', 'warehouse'],
@@ -237,6 +259,8 @@ class ReportEngine {
                           GROUP BY i.id, i.name, i.category_id, i.warehouse_id"
             ],
             'fast_moving' => [
+                'description' => 'High-velocity fast moving products ranked by orders count and units sold.',
+                'icon' => 'ph-lightning',
                 'title' => 'Fast Moving Items',
                 'category' => 'inventory',
                 'filters' => ['date_range', 'category', 'brand'],
@@ -259,6 +283,8 @@ class ReportEngine {
                           ORDER BY sales_qty DESC"
             ],
             'slow_moving' => [
+                'description' => 'Slow moving items ranked by days since last recorded sales invoice.',
+                'icon' => 'ph-trend-up',
                 'title' => 'Slow Moving Items',
                 'category' => 'inventory',
                 'filters' => ['category', 'brand', 'warehouse'],
@@ -275,6 +301,8 @@ class ReportEngine {
                           ORDER BY days_since_sold DESC"
             ],
             'dead_stock' => [
+                'description' => 'Dormant inventory items with zero sales in the past 90 days.',
+                'icon' => 'ph-pause-circle',
                 'title' => 'Dead Stock Report',
                 'category' => 'inventory',
                 'filters' => ['category', 'brand', 'warehouse'],
@@ -298,6 +326,8 @@ class ReportEngine {
                           ORDER BY days_dormant DESC"
             ],
             'warehouse_stock' => [
+                'description' => 'Inventory quantity breakdown across central warehouse and branch locations.',
+                'icon' => 'ph-buildings',
                 'title' => 'Warehouse Stock Report',
                 'category' => 'inventory',
                 'filters' => ['warehouse', 'category', 'brand'],
@@ -312,6 +342,8 @@ class ReportEngine {
                           WHERE 1=1 /*WHERE_CLAUSE*/"
             ],
             'stock_transfer' => [
+                'description' => 'Inter-warehouse stock transfer history with dispatch and receipt quantities.',
+                'icon' => 'ph-truck',
                 'title' => 'Stock Transfer Report',
                 'category' => 'inventory',
                 'filters' => ['date_range', 'warehouse'],
@@ -335,6 +367,8 @@ class ReportEngine {
 
             // 2. Sales Reports
             'sales_report' => [
+                'description' => 'Comprehensive register of sales invoices with customer, tax, and grand totals.',
+                'icon' => 'ph-receipt',
                 'title' => 'Sales Report',
                 'category' => 'sales',
                 'filters' => ['date_range', 'customer', 'rep', 'route', 'payment_method', 'status', 'vehicle', 'driver', 'partner', 'territory'],
@@ -357,6 +391,8 @@ class ReportEngine {
                           WHERE i.status != 'Voided' /*WHERE_CLAUSE*/"
             ],
             'sales_summary' => [
+                'description' => 'Daily and period gross sales summaries with invoice counts.',
+                'icon' => 'ph-trend-up',
                 'title' => 'Sales Summary',
                 'category' => 'sales',
                 'filters' => ['date_range', 'rep', 'route'],
@@ -374,6 +410,8 @@ class ReportEngine {
                           GROUP BY i.invoice_date, i.created_by, i.rep_route_id"
             ],
             'sales_by_customer' => [
+                'description' => 'Customer sales volume, payments received, and net outstanding balance.',
+                'icon' => 'ph-user-list',
                 'title' => 'Sales by Customer',
                 'category' => 'sales',
                 'filters' => ['date_range', 'customer', 'rep', 'route', 'territory', 'group'],
@@ -400,6 +438,8 @@ class ReportEngine {
                           GROUP BY c.id, c.name, c.phone, c.territory, c.customer_type"
             ],
             'sales_by_item' => [
+                'description' => 'Item sales performance with sold quantities, revenue, cost, and gross profit.',
+                'icon' => 'ph-package',
                 'title' => 'Sales by Item',
                 'category' => 'sales',
                 'filters' => ['date_range', 'product', 'category', 'brand'],
@@ -439,6 +479,8 @@ class ReportEngine {
 
             // 3. Procurement Reports
             'purchase_order_report' => [
+                'description' => 'Purchase order records with vendor details, order amounts, and statuses.',
+                'icon' => 'ph-shopping-cart',
                 'title' => 'Purchase Order Report',
                 'category' => 'procurement',
                 'filters' => ['date_range', 'supplier', 'status'],
@@ -456,6 +498,8 @@ class ReportEngine {
                           WHERE 1=1 /*WHERE_CLAUSE*/"
             ],
             'grn_report' => [
+                'description' => 'Goods receipt notes with received supplier inventory values and status.',
+                'icon' => 'ph-archive-box',
                 'title' => 'GRN Report',
                 'category' => 'procurement',
                 'filters' => ['date_range', 'supplier', 'status'],
@@ -476,6 +520,8 @@ class ReportEngine {
 
             // 4. Customer Reports
             'customer_outstanding' => [
+                'description' => 'Customer receivables ledger with credit limits, billing, and net balances.',
+                'icon' => 'ph-user-check',
                 'title' => 'Customer Outstanding Report',
                 'category' => 'customer',
                 'filters' => ['customer', 'rep', 'route', 'territory', 'group'],
@@ -522,6 +568,8 @@ class ReportEngine {
                           HAVING (outstanding_balance > 0.01 OR outstanding_balance < -0.01)"
             ],
             'customer_aging' => [
+                'description' => 'Accounts receivable aging breakdown (0-30, 31-60, 61-90, 90+ days).',
+                'icon' => 'ph-clock-countdown',
                 'title' => 'Customer Aging Report',
                 'category' => 'customer',
                 'filters' => ['customer', 'rep', 'route', 'territory', 'group'],
@@ -584,6 +632,8 @@ class ReportEngine {
                           WHERE sub.TOTAL_BAL > 0.01 OR sub.TOTAL_BAL < -0.01"
             ],
             'customer_statement' => [
+                'description' => 'Chronological statement of customer invoices, receipts, and running balance.',
+                'icon' => 'ph-article',
                 'title' => 'Customer Statement',
                 'category' => 'customer',
                 'filters' => ['date_range', 'customer'],
@@ -669,6 +719,8 @@ class ReportEngine {
 
             // 5. Supplier Reports
             'supplier_statement' => [
+                'description' => 'Chronological statement of supplier GRNs, payments, debit returns, and balance.',
+                'icon' => 'ph-file-text',
                 'title' => 'Supplier Statement',
                 'category' => 'supplier',
                 'filters' => ['date_range', 'supplier'],
@@ -750,6 +802,8 @@ class ReportEngine {
                           WHERE 1=1 /*WHERE_CLAUSE*/"
             ],
             'supplier_aging' => [
+                'description' => 'Accounts payable aging breakdown (Current, 1-30, 31-60, 60+ days) per vendor.',
+                'icon' => 'ph-users-three',
                 'title' => 'Supplier Aging Report',
                 'category' => 'supplier',
                 'filters' => ['supplier'],
@@ -776,6 +830,8 @@ class ReportEngine {
 
             // 6. Finance & Accounts Reports
             'budget_vs_actual' => [
+                'description' => 'Departmental expense accounts compared against budget limits with usage percentage.',
+                'icon' => 'ph-target',
                 'title' => 'Budget vs Actual Spending',
                 'category' => 'finance',
                 'columns' => [
@@ -814,7 +870,54 @@ class ReportEngine {
                           LEFT JOIN budgets b ON c.id = b.account_id AND b.fiscal_year = YEAR(NOW())
                           WHERE c.account_type = 'Expense' /*WHERE_CLAUSE*/"
             ],
+            'bank_statement' => [
+                'description' => 'Chronological statement of bank account deposits, withdrawals, and running balance.',
+                'icon' => 'ph-bank',
+                'title' => 'Bank Statement / Account Ledger',
+                'category' => 'finance',
+                'filters' => ['date_range', 'bank_account'],
+                'date_column' => 't.date',
+                'columns' => [
+                    'date' => ['label' => 'Date', 'type' => 'date'],
+                    'ref' => ['label' => 'Reference / Cheque #', 'type' => 'text'],
+                    'bank_info' => ['label' => 'Bank Account', 'type' => 'text'],
+                    'description' => ['label' => 'Description / Particulars', 'type' => 'text'],
+                    'debit' => ['label' => 'Debit (Inflow)', 'type' => 'currency', 'align' => 'right', 'total' => 'sum'],
+                    'credit' => ['label' => 'Credit (Outflow)', 'type' => 'currency', 'align' => 'right', 'total' => 'sum'],
+                    'balance' => ['label' => 'Running Balance', 'type' => 'currency', 'align' => 'right']
+                ],
+                'sql' => "SELECT t.id, t.date, t.ref, t.bank_info, t.description, t.debit, t.credit,
+                                 SUM(t.debit - t.credit) OVER (ORDER BY t.date, t.id) as balance,
+                                 t.bank_account_id
+                          FROM (
+                              SELECT tr.id, je.entry_date as date,
+                                     COALESCE(NULLIF(je.reference, ''), CONCAT('JE-', je.id)) as ref,
+                                     CONCAT(ba.bank_name, ' (', ba.account_number, ')') as bank_info,
+                                     COALESCE(NULLIF(tr.description, ''), je.description, 'Bank Transaction') as description,
+                                     tr.debit as debit,
+                                     tr.credit as credit,
+                                     ba.id as bank_account_id
+                              FROM transactions tr
+                              JOIN journal_entries je ON tr.journal_entry_id = je.id
+                              JOIN chart_of_accounts coa ON tr.account_id = coa.id
+                              JOIN bank_accounts ba ON ba.chart_of_account_id = coa.id
+                              WHERE (je.status IS NULL OR je.status != 'Voided')
+                              UNION ALL
+                              SELECT 0 as id, ba.opening_balance_date as date,
+                                     'INITIAL-OB' as ref,
+                                     CONCAT(ba.bank_name, ' (', ba.account_number, ')') as bank_info,
+                                     'Initial Opening Balance' as description,
+                                     IF(ba.opening_balance >= 0, ba.opening_balance, 0) as debit,
+                                     IF(ba.opening_balance < 0, ABS(ba.opening_balance), 0) as credit,
+                                     ba.id as bank_account_id
+                              FROM bank_accounts ba
+                              WHERE ba.opening_balance != 0 AND ba.opening_balance_date IS NOT NULL
+                          ) as t
+                          WHERE 1=1 /*WHERE_CLAUSE*/"
+            ],
             'trial_balance' => [
+                'description' => 'Summary of debit and credit balances across chart of accounts.',
+                'icon' => 'ph-clipboard-text',
                 'title' => 'Trial Balance',
                 'category' => 'finance',
                 'filters' => ['date_range', 'tb_type'],
@@ -836,6 +939,8 @@ class ReportEngine {
                           GROUP BY c.id, c.account_code, c.account_name, c.account_type"
             ],
             'profit_loss' => [
+                'description' => 'Operational revenue, cost of goods sold, expenses, and net profit statement.',
+                'icon' => 'ph-presentation-chart',
                 'title' => 'Profit & Loss Statement',
                 'category' => 'finance',
                 'filters' => ['date_range'],
@@ -856,6 +961,8 @@ class ReportEngine {
                           GROUP BY c.id, c.account_name, c.account_type"
             ],
             'general_ledger' => [
+                'description' => 'Full journal entry ledger transactions with account debits and credits.',
+                'icon' => 'ph-book',
                 'title' => 'General Ledger',
                 'category' => 'finance',
                 'filters' => ['date_range'],
@@ -875,21 +982,29 @@ class ReportEngine {
                           WHERE je.status = 'Posted' /*WHERE_CLAUSE*/"
             ],
             'balance_sheet' => [
+                'description' => 'Financial position statement showing Assets, Liabilities, and Equity.',
+                'icon' => 'ph-columns',
                 'title' => 'Balance Sheet',
                 'category' => 'finance',
                 'custom_render' => true
             ],
             'cash_flow' => [
+                'description' => 'Cash inflows and outflows across Operating, Investing, and Financing activities.',
+                'icon' => 'ph-arrows-split',
                 'title' => 'Statement of Cash Flows',
                 'category' => 'finance',
                 'custom_render' => true
             ],
             'multi_period_comparison' => [
+                'description' => 'Comparative accounting balances across periods (YoY & MoM variance).',
+                'icon' => 'ph-chart-line-up',
                 'title' => 'Multi-Period Comparison (YoY & MoM)',
                 'category' => 'finance',
                 'custom_render' => true
             ],
             'petty_cash_history' => [
+                'description' => 'Petty cash ledger with allocations, vouchers, reimbursements, and custodians.',
+                'icon' => 'ph-cash-register',
                 'title' => 'Petty Cash History',
                 'category' => 'finance',
                 'filters' => ['date_range', 'status'],
@@ -919,6 +1034,8 @@ class ReportEngine {
 
             // 7. Collection Reports
             'credit_collection' => [
+                'description' => 'Receipt collections by payment method, customer, and representative.',
+                'icon' => 'ph-hand-coins',
                 'title' => 'Collection Report',
                 'category' => 'collection',
                 'filters' => ['date_range', 'customer', 'rep', 'route', 'payment_method'],
@@ -939,6 +1056,8 @@ class ReportEngine {
 
             // 8. Route & Distribution Reports
             'route_performance' => [
+                'description' => 'Sales representative route performance with invoices issued and sales totals.',
+                'icon' => 'ph-map-pin-line',
                 'title' => 'Route Performance Report',
                 'category' => 'route',
                 'filters' => ['date_range', 'route', 'rep', 'vehicle', 'driver'],
@@ -963,6 +1082,8 @@ class ReportEngine {
 
             // 9. Management Reports
             'monthly_kpi' => [
+                'description' => 'Monthly business KPIs, gross receipts, and operational target variances.',
+                'icon' => 'ph-activity',
                 'title' => 'Monthly KPI Report',
                 'category' => 'management',
                 'columns' => [
@@ -1051,6 +1172,18 @@ class ReportEngine {
                 $clauses[] = "vendor_id = :supplier";
             }
             $params[':supplier'] = $filters['supplier'];
+        }
+
+        // 2b. Bank Account Filter
+        if (isset($filters['bank_account']) && !empty($filters['bank_account'])) {
+            if (preg_match('/\bt\.bank_account_id\b/', $baseSql)) {
+                $clauses[] = "t.bank_account_id = :bank_account";
+            } elseif (preg_match('/\bba\.id\b/', $baseSql)) {
+                $clauses[] = "ba.id = :bank_account";
+            } elseif (strpos($baseSql, 'bank_account_id') !== false) {
+                $clauses[] = "bank_account_id = :bank_account";
+            }
+            $params[':bank_account'] = $filters['bank_account'];
         }
 
         // 3. Product Filter

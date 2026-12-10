@@ -230,17 +230,18 @@ class RepTracking {
         $invoiceSalesTotal = floatval($invRow->invoice_sales_total ?? 0.0);
         $invoiceCount = intval($invRow->total_invoices ?? 0);
 
-        // 2. GL Accounts Receivable (Debit sum on AR account 1200 / Asset Receivables) for route invoices
+        // 2. GL Accounts Receivable (Debit sum on AR account 1200 / Asset Receivables) for posted route invoices
         $this->db->query("
             SELECT COALESCE(SUM(inv_ar.ar_debit), 0.0) as gl_ar_debit
             FROM (
-                SELECT i.id, MAX(t.debit) as ar_debit
+                SELECT i.id, SUM(t.debit) as ar_debit
                 FROM invoices i
                 JOIN journal_entries je ON (i.journal_entry_id = je.id OR (i.journal_entry_id IS NULL AND je.reference = i.invoice_number))
                 JOIN transactions t ON t.journal_entry_id = je.id
                 JOIN chart_of_accounts coa ON t.account_id = coa.id
                 WHERE i.rep_route_id IN ($placeholdersStr) 
                   AND i.status NOT IN ('Voided', 'Cancelled') AND (i.delivery_status IS NULL OR i.delivery_status != 'Cancelled')
+                  AND je.status = 'Posted'
                   AND (coa.account_code = '1200' OR coa.account_code LIKE '1200%' OR (coa.account_type = 'Asset' AND (coa.account_name LIKE '%Receivable%' OR coa.account_name LIKE '%Debtor%')))
                   AND t.debit > 0
                 GROUP BY i.id
@@ -252,7 +253,7 @@ class RepTracking {
         $arRow = $this->db->single();
         $glArTotal = floatval($arRow->gl_ar_debit ?? 0.0);
 
-        // 3. GL Revenue (Credit sum on Sales account 4000 - Debit sum on Discounts 4050)
+        // 3. GL Revenue (Credit sum on Sales account 4000 - Debit sum on Discounts 4050) for posted route invoices
         $this->db->query("
             SELECT 
                 COALESCE(SUM(inv_gl.gl_gross_sales), 0.0) as gl_gross_sales,
@@ -261,15 +262,16 @@ class RepTracking {
             FROM (
                 SELECT 
                     i.id,
-                    MAX(CASE WHEN (coa.account_code = '4000' OR coa.account_code LIKE '4000%' OR coa.account_type = 'Revenue') THEN t.credit ELSE 0 END) as gl_gross_sales,
-                    MAX(CASE WHEN (coa.account_code = '4050' OR coa.account_code LIKE '4050%') THEN t.debit ELSE 0 END) as gl_discounts,
-                    MAX(CASE WHEN (coa.account_code = '2110' OR coa.account_code LIKE '2110%') THEN t.credit ELSE 0 END) as gl_tax
+                    SUM(CASE WHEN (coa.account_code = '4000' OR coa.account_code LIKE '4000%' OR coa.account_type = 'Revenue') THEN t.credit ELSE 0 END) as gl_gross_sales,
+                    SUM(CASE WHEN (coa.account_code = '4050' OR coa.account_code LIKE '4050%') THEN t.debit ELSE 0 END) as gl_discounts,
+                    SUM(CASE WHEN (coa.account_code = '2110' OR coa.account_code LIKE '2110%') THEN t.credit ELSE 0 END) as gl_tax
                 FROM invoices i
                 JOIN journal_entries je ON (i.journal_entry_id = je.id OR (i.journal_entry_id IS NULL AND je.reference = i.invoice_number))
                 JOIN transactions t ON t.journal_entry_id = je.id
                 JOIN chart_of_accounts coa ON t.account_id = coa.id
                 WHERE i.rep_route_id IN ($placeholdersStr) 
                   AND i.status NOT IN ('Voided', 'Cancelled') AND (i.delivery_status IS NULL OR i.delivery_status != 'Cancelled')
+                  AND je.status = 'Posted'
                 GROUP BY i.id
             ) inv_gl
         ");
@@ -735,32 +737,42 @@ class RepTracking {
                     throw new Exception("Collection Finalisation Failed for Payment #{$pid}: Mapped GL accounts (Debit: {$assetAccId}, Credit: {$arAccId}) do not exist in Chart of Accounts.");
                 }
 
-                // Create Journal Entry
-                $this->db->query("INSERT INTO journal_entries (entry_date, reference, description, created_by, status) 
-                                  VALUES (CURDATE(), :ref, :desc, :uid, 'Posted')");
+                // Idempotency check on FINAL-PMT- reference before posting GL
                 $refStr = "FINAL-PMT-" . $payment->id;
+                $this->db->query("SELECT id FROM journal_entries WHERE reference = :ref AND status != 'Voided' LIMIT 1");
+                $this->db->bind(':ref', $refStr);
+                if ($this->db->single()) {
+                    continue;
+                }
+
+                // Create Journal Entry with Customer entity link
+                $this->db->query("INSERT INTO journal_entries (entry_date, reference, description, entity_type, entity_id, created_by, status) 
+                                  VALUES (CURDATE(), :ref, :desc, 'Customer', :cid, :uid, 'Posted')");
                 $descStr = "Finalized Route Collection (" . $method . ") for Customer ID: " . $payment->customer_id;
                 $this->db->bind(':ref', $refStr);
                 $this->db->bind(':desc', $descStr);
+                $this->db->bind(':cid', intval($payment->customer_id));
                 $this->db->bind(':uid', $userId);
                 $this->db->execute();
                 $jid = $this->db->lastInsertId();
 
                 // Transaction 1: Debit Asset Account (Cash / Bank / Cheque)
-                $this->db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, :amount, 0)");
+                $this->db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit, entity_type, entity_id) VALUES (:jid, :aid, :amount, 0, 'Customer', :cid)");
                 $this->db->bind(':jid', $jid);
                 $this->db->bind(':aid', $assetAccId);
                 $this->db->bind(':amount', $amount);
+                $this->db->bind(':cid', intval($payment->customer_id));
                 $this->db->execute();
 
                 // ACCT-2 FIX: Use account-type-aware balance update
                 $this->db->updateAccountBalance($assetAccId, $amount, 0);
 
                 // Transaction 2: Credit Accounts Receivable (or custom credit account)
-                $this->db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit) VALUES (:jid, :aid, 0, :amount)");
+                $this->db->query("INSERT INTO transactions (journal_entry_id, account_id, debit, credit, entity_type, entity_id) VALUES (:jid, :aid, 0, :amount, 'Customer', :cid)");
                 $this->db->bind(':jid', $jid);
                 $this->db->bind(':aid', $arAccId);
                 $this->db->bind(':amount', $amount);
+                $this->db->bind(':cid', intval($payment->customer_id));
                 $this->db->execute();
 
                 // ACCT-2 FIX: Use account-type-aware balance update

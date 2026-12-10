@@ -1277,13 +1277,13 @@ class RepDashboardController extends Controller {
                     // Never renumber, suffix, or mutate the invoice number
                     $existingInv = null;
                     if (!empty($inv['uuid'])) {
-                        $this->db->query("SELECT id, invoice_number, invoice_date, stock_status, uuid, created_by FROM invoices WHERE uuid = :uuid LIMIT 1");
+                        $this->db->query("SELECT id, invoice_number, invoice_date, stock_status, status, delivery_status, rep_route_id, tax_rate_id, tax_amount, rep_name, notes, customer_vat_number, uuid, created_by FROM invoices WHERE uuid = :uuid LIMIT 1");
                         $this->db->bind(':uuid', $inv['uuid']);
                         $existingInv = $this->db->single();
                     }
 
                     if (!$existingInv && !empty($invNo)) {
-                        $this->db->query("SELECT id, invoice_number, invoice_date, stock_status, uuid, created_by FROM invoices WHERE invoice_number = :invoice_number LIMIT 1");
+                        $this->db->query("SELECT id, invoice_number, invoice_date, stock_status, status, delivery_status, rep_route_id, tax_rate_id, tax_amount, rep_name, notes, customer_vat_number, uuid, created_by FROM invoices WHERE invoice_number = :invoice_number LIMIT 1");
                         $this->db->bind(':invoice_number', $invNo);
                         $existingInv = $this->db->single();
                     }
@@ -1307,7 +1307,22 @@ class RepDashboardController extends Controller {
                             $this->db->execute();
                             $existingInv->uuid = $inv['uuid'];
                         }
-                        $isEditable = (isset($existingInv->stock_status) && in_array($existingInv->stock_status, ['reserved', 'deducted']));
+                        // Immutability Guard: Never overwrite Paid, Partially Paid, Delivered, Cancelled, Voided, or Closed-Route invoices on mobile sync retries
+                        $routeIsOpen = true;
+                        if (!empty($existingInv->rep_route_id)) {
+                            $this->db->query("SELECT status FROM rep_daily_routes WHERE id = :rid LIMIT 1");
+                            $this->db->bind(':rid', intval($existingInv->rep_route_id));
+                            $rStatusRow = $this->db->single();
+                            if ($rStatusRow && !in_array($rStatusRow->status, ['Active', 'Pending'], true)) {
+                                $routeIsOpen = false;
+                            }
+                        }
+                        $isEditable = (
+                            isset($existingInv->stock_status) && in_array($existingInv->stock_status, ['reserved', 'deducted'], true)
+                            && !in_array($existingInv->status ?? '', ['Paid', 'Partially Paid', 'Voided', 'Cancelled'], true)
+                            && !in_array($existingInv->delivery_status ?? '', ['Delivered', 'Cancelled'], true)
+                            && $routeIsOpen
+                        );
                         if ($isEditable) {
                             // Invoice exists but is not finalized in a way that prevents edits, allow updating it
                             $itemsPayload = [];
@@ -1368,7 +1383,7 @@ class RepDashboardController extends Controller {
                                     $itemsPayload[] = [
                                         'item_selection' => $prodId . '|' . $varId,
                                         'description' => $prodName,
-                                        'quantity' => intval($item['quantity']),
+                                        'quantity' => floatval($item['quantity']),
                                         'unit_price' => floatval($item['unit_price']),
                                         'discount_value' => floatval($item['discount_val'] ?? 0.0),
                                         'discount_type' => $itemDiscountType,
@@ -1413,8 +1428,12 @@ class RepDashboardController extends Controller {
                                 'subtotal' => floatval($inv['subtotal']),
                                 'global_discount_val' => floatval($inv['discount'] ?? 0.00),
                                 'global_discount_type' => $globalDiscountType,
-                                'notes' => 'Updated via Mobile App Sync',
-                                'rep_route_id' => $routeServerId ?: null,
+                                'tax_rate_id' => !empty($inv['tax_rate_id']) ? intval($inv['tax_rate_id']) : ($existingInv->tax_rate_id ?? null),
+                                'tax_amount' => isset($inv['tax_amount']) ? floatval($inv['tax_amount']) : floatval($existingInv->tax_amount ?? 0.0),
+                                'rep_name' => $existingInv->rep_name ?? null,
+                                'customer_vat_number' => $existingInv->customer_vat_number ?? null,
+                                'notes' => !empty($existingInv->notes) ? $existingInv->notes : 'Updated via Mobile App Sync',
+                                'rep_route_id' => $routeServerId ?: ($existingInv->rep_route_id ?? null),
                                 'grand_total' => floatval($inv['grand_total'])
                             ];
 

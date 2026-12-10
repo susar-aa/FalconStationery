@@ -131,6 +131,24 @@ class RepTrackingController extends Controller {
                     ORDER BY e.first_name ASC, u.username ASC");
         $repsList = $db->resultSet() ?: [];
 
+        // Fetch distinct reps from daily routes
+        $db->query("
+            SELECT DISTINCT COALESCE(e.first_name, u.username) as first_name, COALESCE(e.last_name, '') as last_name
+            FROM rep_daily_routes r
+            LEFT JOIN users u ON r.user_id = u.id
+            LEFT JOIN employees e ON (u.employee_id = e.id OR (u.email IS NOT NULL AND u.email != '' AND LOWER(u.email) = LOWER(e.email)))
+            UNION
+            SELECT DISTINCT COALESCE(e.first_name, u.username) as first_name, COALESCE(e.last_name, '') as last_name
+            FROM users u
+            LEFT JOIN employees e ON u.employee_id = e.id
+            WHERE u.role = 'rep' AND (u.status IS NULL OR u.status = 'Active')
+        ");
+        $allFilterReps = $db->resultSet() ?: [];
+
+        // Fetch distinct route names across all routes
+        $db->query("SELECT DISTINCT route_name FROM rep_daily_routes WHERE route_name IS NOT NULL AND route_name != '' ORDER BY route_name ASC");
+        $allRoutesList = $db->resultSet() ?: [];
+
         // Fetch active MCA areas (territories)
         $db->query("SELECT id, name FROM mca_areas WHERE status = 'active' OR status IS NULL ORDER BY name ASC");
         $mcaAreas = $db->resultSet() ?: [];
@@ -142,11 +160,14 @@ class RepTrackingController extends Controller {
             'bank_accounts' => $bankAccounts,
             'all_accounts' => $allAccounts,
             'reps' => $repsList,
+            'filter_reps' => $allFilterReps,
+            'all_routes' => $allRoutesList,
             'mca_areas' => $mcaAreas
         ];
     }
 
     private function renderRouteDashboard($isHistory = false) {
+        $this->checkPermission('reptracking', 'view');
         $baseData = $this->loadRouteDashboardData();
 
         $page = isset($_GET['page']) ? max(1, intval($_GET['page'])) : 1;
@@ -710,61 +731,32 @@ class RepTrackingController extends Controller {
     }
     private function autoApplyPaymentsToInvoices($customerId, $db = null) {
         $dbToUse = $db ?: new Database();
-        
+
         $dbToUse->query("
-            SELECT id, rep_route_id,
-                   (total_amount - COALESCE(CASE WHEN global_discount_type = '%' THEN (total_amount * global_discount_val / 100) ELSE global_discount_val END, 0) + COALESCE(tax_amount, 0)) as true_grand_total,
-                   status, delivery_status
-            FROM invoices
-            WHERE customer_id = :cid AND status != 'Voided'
-            ORDER BY invoice_date ASC, id ASC
+            SELECT i.id,
+                   (i.total_amount - COALESCE(CASE WHEN i.global_discount_type = '%' THEN (i.total_amount * i.global_discount_val / 100) ELSE i.global_discount_val END, 0) + COALESCE(i.tax_amount, 0)) as true_grand_total,
+                   i.status,
+                   i.delivery_status,
+                   COALESCE((SELECT SUM(cpa.amount) FROM customer_payment_allocations cpa WHERE cpa.invoice_id = i.id AND cpa.is_reversed = 0), 0) as allocated_paid
+            FROM invoices i
+            WHERE i.customer_id = :cid AND i.status NOT IN ('Voided', 'Cancelled')
+            ORDER BY i.invoice_date ASC, i.id ASC
         ");
         $dbToUse->bind(':cid', $customerId);
         $invoices = $dbToUse->resultSet() ?: [];
-
-        // Fetch route-specific pending collections
-        $dbToUse->query("SELECT route_id, COALESCE(SUM(amount), 0) as route_paid FROM pending_collections WHERE customer_id = :cid AND status = 'Pending' GROUP BY route_id");
-        $dbToUse->bind(':cid', $customerId);
-        $routePendingRows = $dbToUse->resultSet() ?: [];
-        $routePendingMap = [];
-        foreach ($routePendingRows as $r) {
-            $routePendingMap[intval($r->route_id)] = floatval($r->route_paid);
-        }
-
-        // Fetch general finalized payments (excluding pending route collections)
-        $dbToUse->query("SELECT COALESCE(SUM(amount), 0) as total_paid FROM customer_payments WHERE customer_id = :cid AND (status IS NULL OR status = 'Active')");
-        $dbToUse->bind(':cid', $customerId);
-        $genPaidRow = $dbToUse->single();
-        $generalPaid = $genPaidRow ? floatval($genPaidRow->total_paid) : 0.0;
 
         foreach ($invoices as $inv) {
             if ($inv->delivery_status === 'Cancelled' || $inv->delivery_status === 'Postponed') {
                 $newStatus = 'Unpaid';
             } else {
                 $grandTotal = floatval($inv->true_grand_total);
-                $rId = intval($inv->rep_route_id ?? 0);
-                
-                // If invoice belongs to a route with pending collections recorded for this customer, use route collection pool
-                if ($rId > 0 && isset($routePendingMap[$rId])) {
-                    if ($routePendingMap[$rId] >= $grandTotal - 0.01 && $grandTotal > 0) {
-                        $newStatus = 'Paid';
-                        $routePendingMap[$rId] -= $grandTotal;
-                    } else {
-                        $newStatus = 'Unpaid';
-                        $routePendingMap[$rId] = 0;
-                    }
-                } else if ($rId > 0) {
-                    // Invoice belongs to a route but NO pending collection was recorded on that route -> Credit Sale / Unpaid on route!
-                    $newStatus = 'Unpaid';
+                $allocated = floatval($inv->allocated_paid);
+                if ($grandTotal > 0 && $allocated >= $grandTotal - 0.01) {
+                    $newStatus = 'Paid';
+                } elseif ($allocated > 0.01) {
+                    $newStatus = 'Partially Paid';
                 } else {
-                    // Non-route standard invoice: apply general customer payments
-                    if ($generalPaid >= $grandTotal - 0.01 && $grandTotal > 0) {
-                        $newStatus = 'Paid';
-                        $generalPaid -= $grandTotal;
-                    } else {
-                        $newStatus = 'Unpaid';
-                        $generalPaid = 0;
-                    }
+                    $newStatus = 'Unpaid';
                 }
             }
             if ($inv->status !== $newStatus) {
@@ -1063,6 +1055,7 @@ class RepTrackingController extends Controller {
             exit;
         }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
 
         $rawInput = file_get_contents('php://input');
         $postData = json_decode($rawInput, true);
@@ -1109,6 +1102,7 @@ class RepTrackingController extends Controller {
             exit;
         }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
 
         $rawInput = file_get_contents('php://input');
         $postData = json_decode($rawInput, true);
@@ -1205,6 +1199,7 @@ class RepTrackingController extends Controller {
             exit;
         }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
 
         $rawInput = file_get_contents('php://input');
         $postData = json_decode($rawInput, true);
@@ -1364,6 +1359,7 @@ class RepTrackingController extends Controller {
     }
 
     public function balancing_report($id) {
+        $this->checkPermission('reptracking', 'view');
         $delivery = $this->deliveryModel->getDeliveryById($id);
         if (!$delivery) {
             die("<div style='padding:20px; font-family:sans-serif; color:red;'><h3>Delivery Not Found</h3></div>");
@@ -1378,6 +1374,7 @@ class RepTrackingController extends Controller {
     }
 
     public function spreadsheet($id) {
+        $this->checkPermission('reptracking', 'view');
         $delivery = $this->deliveryModel->getDeliveryById($id);
         if (!$delivery) {
             die("<div style='padding:20px; font-family:sans-serif; color:red;'><h3>Delivery Not Found</h3></div>");
@@ -1392,6 +1389,7 @@ class RepTrackingController extends Controller {
     }
 
     public function export_csv($id) {
+        $this->checkPermission('reptracking', 'view');
         $delivery = $this->deliveryModel->getDeliveryById($id);
         if (!$delivery) {
             die("Delivery not found.");
@@ -1415,6 +1413,7 @@ class RepTrackingController extends Controller {
     }
 
     public function print_loading($routeId) {
+        $this->checkPermission('reptracking', 'view');
         $type = $_GET['type'] ?? 'final';
         
         $routeIds = $this->trackingModel->resolveAllBoundRouteIds($routeId);
@@ -1482,6 +1481,7 @@ class RepTrackingController extends Controller {
     }
 
     public function print_route_invoices($routeId) {
+        $this->checkPermission('reptracking', 'view');
         $route = $this->trackingModel->getRouteById($routeId);
         if (!$route) {
             die("Route not found.");
@@ -1552,6 +1552,7 @@ class RepTrackingController extends Controller {
     }
 
     public function print_route_invoices_summary($routeId) {
+        $this->checkPermission('reptracking', 'view');
         $route = $this->trackingModel->getRouteById($routeId);
         if (!$route) {
             die("Route not found.");
@@ -1586,6 +1587,7 @@ class RepTrackingController extends Controller {
     }
 
     public function print_return_stock($routeId) {
+        $this->checkPermission('reptracking', 'view');
         $route = $this->trackingModel->getRouteById($routeId);
         if (!$route) {
             die("Route not found.");
@@ -1631,6 +1633,7 @@ class RepTrackingController extends Controller {
     public function api_verify_collections() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $updates = $payload['updates'] ?? [];
         $userId = $_SESSION['user_id'] ?? 1;
@@ -1869,6 +1872,7 @@ class RepTrackingController extends Controller {
     public function api_adjust_variance_billing() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $routeId = intval($payload['route_id'] ?? 0);
         $adjustments = $payload['adjustments'] ?? [];
@@ -1880,7 +1884,7 @@ class RepTrackingController extends Controller {
             header('Content-Type: application/json');
             echo json_encode($result);
             exit;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             header('Content-Type: application/json');
             echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
             exit;
@@ -1928,6 +1932,7 @@ class RepTrackingController extends Controller {
     public function api_apply_substitution() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $subId = intval($payload['substitution_id'] ?? 0);
         $pricingChoice = $payload['pricing_choice'] ?? 'replacement'; // 'original' or 'replacement'
@@ -1947,8 +1952,10 @@ class RepTrackingController extends Controller {
             header('Content-Type: application/json');
             echo json_encode(['status' => 'success', 'message' => 'Product substitution applied to bills successfully!']);
             exit;
-        } catch (Exception $e) {
-            $db->rollBack();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
             header('Content-Type: application/json');
             echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
             exit;
@@ -1958,6 +1965,7 @@ class RepTrackingController extends Controller {
     public function api_finalize_collections() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $paymentIds = $payload['payment_ids'] ?? [];
         $bankAllocations = $payload['bank_allocations'] ?? [];
@@ -1983,16 +1991,32 @@ class RepTrackingController extends Controller {
     public function api_delete_sales_order($invoiceId) {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('sales', 'delete');
         try {
             $db = new Database();
             $db->beginTransaction();
 
-            // Retrieve invoice number and stock status for reference
-            $db->query("SELECT invoice_number, stock_status FROM invoices WHERE id = :id");
+            require_once dirname(__DIR__) . '/Models/Item.php';
+            $itemModel = new Item();
+
+            // Retrieve invoice number, stock status, and journal entry ID for GL cleanup
+            $db->query("SELECT invoice_number, stock_status, journal_entry_id FROM invoices WHERE id = :id");
             $db->bind(':id', $invoiceId);
             $invRow = $db->single();
-            $invNumber = $invRow ? $invRow->invoice_number : 'INV-DELETE';
-            $stockStatus = $invRow ? $invRow->stock_status : 'reserved';
+            if (!$invRow) {
+                throw new Exception("Invoice / Sales Order not found.");
+            }
+            $invNumber = $invRow->invoice_number ?? 'INV-DELETE';
+            $stockStatus = $invRow->stock_status ?? 'reserved';
+            $invJournalId = !empty($invRow->journal_entry_id) ? intval($invRow->journal_entry_id) : 0;
+
+            // Block deletion if active payment allocations exist on this invoice
+            $db->query("SELECT COUNT(*) as cnt FROM customer_payment_allocations WHERE invoice_id = :iid AND is_reversed = 0");
+            $db->bind(':iid', $invoiceId);
+            $allocCnt = $db->single();
+            if ($allocCnt && intval($allocCnt->cnt) > 0) {
+                throw new Exception("Cannot delete Invoice {$invNumber}: active customer payment allocations exist. Please reverse the payment first.");
+            }
 
             $db->query("SELECT id, item_id, variation_option_id, quantity FROM invoice_items WHERE invoice_id = :iid");
             $db->bind(':iid', $invoiceId);
@@ -2004,8 +2028,6 @@ class RepTrackingController extends Controller {
 
                 if ($stockStatus === 'deducted') {
                     if ($itemId) {
-                        require_once dirname(__DIR__) . '/Models/Item.php';
-                        $itemModel = new Item();
                         $itemModel->updateStockDelta($itemId, $qty);
                     }
                     if ($varId) {
@@ -2059,6 +2081,33 @@ class RepTrackingController extends Controller {
                     $ledger->logMovement($itemId, $varId, $qty, 0, 'Reserved Stock Release', $invNumber, $whId, $_SESSION['user_id'] ?? 1, $remarks, $itemCost);
                 }
             }
+            // Clean up or void linked Journal Entry and reverse COA balances if Posted
+            if ($invJournalId > 0) {
+                $db->query("SELECT id, status FROM journal_entries WHERE id = :jid LIMIT 1");
+                $db->bind(':jid', $invJournalId);
+                $jeRow = $db->single();
+                if ($jeRow) {
+                    if ($jeRow->status === 'Posted') {
+                        $db->query("SELECT account_id, debit, credit FROM transactions WHERE journal_entry_id = :jid");
+                        $db->bind(':jid', $invJournalId);
+                        $txRows = $db->resultSet() ?: [];
+                        foreach ($txRows as $tx) {
+                            $db->updateAccountBalance(intval($tx->account_id), floatval($tx->credit), floatval($tx->debit));
+                        }
+                        $db->query("UPDATE journal_entries SET status = 'Voided' WHERE id = :jid");
+                        $db->bind(':jid', $invJournalId);
+                        $db->execute();
+                    } else {
+                        $db->query("DELETE FROM transactions WHERE journal_entry_id = :jid");
+                        $db->bind(':jid', $invJournalId);
+                        $db->execute();
+                        $db->query("DELETE FROM journal_entries WHERE id = :jid");
+                        $db->bind(':jid', $invJournalId);
+                        $db->execute();
+                    }
+                }
+            }
+
             $db->query("DELETE FROM invoice_items WHERE invoice_id = :iid");
             $db->bind(':iid', $invoiceId);
             $db->execute();
@@ -2070,6 +2119,9 @@ class RepTrackingController extends Controller {
             echo json_encode(['status' => 'success', 'message' => 'Sales Order deleted successfully and inventory released!']);
             exit;
         } catch (Exception $e) {
+            if (isset($db) && $db->inTransaction()) {
+                $db->rollBack();
+            }
             header('Content-Type: application/json');
             echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
             exit;
@@ -2205,6 +2257,7 @@ class RepTrackingController extends Controller {
     public function api_attach_invoices() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $routeId = intval($payload['route_id'] ?? 0);
         $invoiceIds = $payload['invoice_ids'] ?? [];
@@ -2230,6 +2283,7 @@ class RepTrackingController extends Controller {
     public function api_create_binding() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $bindingName = trim($payload['binding_name'] ?? '');
         $routeIds = $payload['route_ids'] ?? [];
@@ -2257,6 +2311,7 @@ class RepTrackingController extends Controller {
     public function api_unbind_route() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $bindingId = intval($payload['binding_id'] ?? 0);
         $routeId = intval($payload['route_id'] ?? 0);
@@ -2348,6 +2403,7 @@ class RepTrackingController extends Controller {
     public function api_save_reconciliation() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $deliveryId = intval($payload['delivery_id'] ?? 0);
         $reconciliationData = $payload['reconciliation_data'] ?? null;
@@ -2402,6 +2458,7 @@ class RepTrackingController extends Controller {
     public function api_process_delivery_visit() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         
         $payload = json_decode(file_get_contents('php://input'), true);
         $routeId = intval($payload['route_id'] ?? 0);
@@ -2429,42 +2486,68 @@ class RepTrackingController extends Controller {
                     
                     $items = $del['items'] ?? [];
                     
-                    // If status is Cancelled or Postponed, set all items delivered qty to 0
+                    // If status is Cancelled or Postponed, release stock reservation without destroying invoice line items or totals
                     if ($deliveryStatus === 'Cancelled' || $deliveryStatus === 'Postponed') {
                         $allInvoiceItems = $driverInvoiceModel->getInvoiceItems($invoiceId);
                         foreach ($allInvoiceItems as $item) {
-                            $driverInvoiceModel->deleteInvoiceItem($item->id); // sets quantity to 0 and releases reservation
+                            $oldQty = floatval($item->quantity);
+                            if ($oldQty > 0) {
+                                if ($item->item_id) {
+                                    $db->query("UPDATE items SET quantity_reserved = GREATEST(0, CAST(quantity_reserved AS SIGNED) - :diff) WHERE id = :id");
+                                    $db->bind(':diff', $oldQty);
+                                    $db->bind(':id', $item->item_id);
+                                    $db->execute();
+                                }
+                                if ($item->variation_option_id) {
+                                    $db->query("UPDATE item_variation_options SET quantity_reserved = GREATEST(0, CAST(quantity_reserved AS SIGNED) - :diff) WHERE id = :id");
+                                    $db->bind(':diff', $oldQty);
+                                    $db->bind(':id', $item->variation_option_id);
+                                    $db->execute();
+                                }
+                            }
                         }
                         $db->query("UPDATE invoices SET stock_status = 'returned' WHERE id = :id");
                         $db->bind(':id', $invoiceId);
                         $db->execute();
                     } else {
-                        // If we are setting to Delivered or Pending, and NO custom items were sent in payload
-                        // (meaning it was a simple status dropdown change), we should restore the items to their loaded_quantity!
-                        if (empty($items)) {
+                        // If setting to Delivered or Pending, restore reserved stock if previously returned
+                        $db->query("SELECT stock_status FROM invoices WHERE id = :id");
+                        $db->bind(':id', $invoiceId);
+                        $curStockStatus = $db->single()->stock_status ?? 'reserved';
+                        if ($curStockStatus === 'returned') {
                             $allInvoiceItems = $driverInvoiceModel->getInvoiceItems($invoiceId);
                             foreach ($allInvoiceItems as $item) {
-                                if (floatval($item->quantity) == 0 && floatval($item->loaded_quantity) > 0) {
-                                    $driverInvoiceModel->updateInvoiceItemQty($item->id, intval($item->loaded_quantity));
-                                }
-                            }
-                        } else {
-                            // Otherwise update based on custom user input
-                            foreach ($items as $item) {
-                                $itemId = intval($item['invoice_item_id'] ?? 0);
-                                $deliveredQty = intval($item['delivered_qty'] ?? 0);
-                                if ($itemId > 0) {
-                                    if ($deliveredQty <= 0) {
-                                        $driverInvoiceModel->deleteInvoiceItem($itemId);
-                                    } else {
-                                        $driverInvoiceModel->updateInvoiceItemQty($itemId, $deliveredQty);
+                                $oldQty = floatval($item->quantity);
+                                if ($oldQty > 0) {
+                                    if ($item->item_id) {
+                                        $db->query("UPDATE items SET quantity_reserved = quantity_reserved + :diff WHERE id = :id");
+                                        $db->bind(':diff', $oldQty);
+                                        $db->bind(':id', $item->item_id);
+                                        $db->execute();
+                                    }
+                                    if ($item->variation_option_id) {
+                                        $db->query("UPDATE item_variation_options SET quantity_reserved = quantity_reserved + :diff WHERE id = :id");
+                                        $db->bind(':diff', $oldQty);
+                                        $db->bind(':id', $item->variation_option_id);
+                                        $db->execute();
                                     }
                                 }
                             }
+                            $db->query("UPDATE invoices SET stock_status = 'reserved' WHERE id = :id");
+                            $db->bind(':id', $invoiceId);
+                            $db->execute();
                         }
-                        $db->query("UPDATE invoices SET stock_status = 'reserved' WHERE id = :id");
-                        $db->bind(':id', $invoiceId);
-                        $db->execute();
+
+                        // If explicit custom delivered quantities were submitted by user, process line item delivery updates
+                        if (!empty($items)) {
+                            foreach ($items as $item) {
+                                $itemId = intval($item['invoice_item_id'] ?? 0);
+                                $deliveredQty = intval($item['delivered_qty'] ?? 0);
+                                if ($itemId > 0 && $deliveredQty >= 0) {
+                                    $driverInvoiceModel->updateInvoiceItemQty($itemId, $deliveredQty);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2516,6 +2599,7 @@ class RepTrackingController extends Controller {
     public function api_save_return_stock() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $deliveryId = intval($payload['delivery_id'] ?? 0);
         $returnStockData = $payload['return_stock_data'] ?? null;
@@ -2582,6 +2666,7 @@ class RepTrackingController extends Controller {
             echo json_encode(['status' => 'error', 'message' => 'CSRF validation failed.']);
             exit;
         }
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $deliveryId = intval($payload['delivery_id'] ?? 0);
         $routeId = intval($payload['route_id'] ?? 0);
@@ -2708,22 +2793,63 @@ class RepTrackingController extends Controller {
                                 $db->execute();
                             }
 
-                            // 2. Update mapped accounts directly on the invoice's official primary journal entry
+                            // 2. Update mapped accounts safely on the invoice's official primary journal entry
                             $officialJid = $invoice->journal_entry_id;
                             if ($officialJid) {
-                                // Update Debit transaction (AR) account ID & amount
-                                $db->query("UPDATE transactions SET account_id = :aid, debit = :deb WHERE journal_entry_id = :jid AND debit > 0");
-                                $db->bind(':aid', $debAcc);
-                                $db->bind(':deb', $gTotal);
+                                $db->query("SELECT status FROM journal_entries WHERE id = :jid LIMIT 1");
                                 $db->bind(':jid', $officialJid);
-                                $db->execute();
+                                $jeStatusRow = $db->single();
+                                $isPostedJe = ($jeStatusRow && $jeStatusRow->status === 'Posted');
 
-                                // Update Credit transaction (Revenue) account ID & amount
-                                $db->query("UPDATE transactions SET account_id = :aid, credit = :cred WHERE journal_entry_id = :jid AND credit > 0");
-                                $db->bind(':aid', $credAcc);
-                                $db->bind(':cred', $gTotal);
+                                // Primary Debit (AR) row — exclude Discounts Allowed (4050) and COGS (5000)
+                                $db->query("
+                                    SELECT t.id, t.account_id, t.debit
+                                    FROM transactions t
+                                    JOIN chart_of_accounts c ON t.account_id = c.id
+                                    WHERE t.journal_entry_id = :jid AND t.debit > 0
+                                      AND c.account_code NOT IN ('4050', '5000')
+                                    ORDER BY (c.account_code = '1200') DESC, t.debit DESC
+                                    LIMIT 1
+                                ");
                                 $db->bind(':jid', $officialJid);
-                                $db->execute();
+                                $primDeb = $db->single();
+                                if ($primDeb && intval($primDeb->account_id) !== $debAcc) {
+                                    $oldDebAcc = intval($primDeb->account_id);
+                                    $debAmt = floatval($primDeb->debit);
+                                    $db->query("UPDATE transactions SET account_id = :aid WHERE id = :tid");
+                                    $db->bind(':aid', $debAcc);
+                                    $db->bind(':tid', $primDeb->id);
+                                    $db->execute();
+                                    if ($isPostedJe && $debAmt > 0) {
+                                        $db->updateAccountBalance($oldDebAcc, 0, $debAmt);
+                                        $db->updateAccountBalance($debAcc, $debAmt, 0);
+                                    }
+                                }
+
+                                // Primary Credit (Revenue) row — exclude Tax Payable (2110) and Inventory (1300)
+                                $db->query("
+                                    SELECT t.id, t.account_id, t.credit
+                                    FROM transactions t
+                                    JOIN chart_of_accounts c ON t.account_id = c.id
+                                    WHERE t.journal_entry_id = :jid AND t.credit > 0
+                                      AND c.account_code NOT IN ('2110', '1300')
+                                    ORDER BY (c.account_code = '4000') DESC, t.credit DESC
+                                    LIMIT 1
+                                ");
+                                $db->bind(':jid', $officialJid);
+                                $primCred = $db->single();
+                                if ($primCred && intval($primCred->account_id) !== $credAcc) {
+                                    $oldCredAcc = intval($primCred->account_id);
+                                    $credAmt = floatval($primCred->credit);
+                                    $db->query("UPDATE transactions SET account_id = :aid WHERE id = :tid");
+                                    $db->bind(':aid', $credAcc);
+                                    $db->bind(':tid', $primCred->id);
+                                    $db->execute();
+                                    if ($isPostedJe && $credAmt > 0) {
+                                        $db->updateAccountBalance($oldCredAcc, $credAmt, 0);
+                                        $db->updateAccountBalance($credAcc, 0, $credAmt);
+                                    }
+                                }
                             }
                         }
                     }
@@ -2747,6 +2873,7 @@ class RepTrackingController extends Controller {
     public function api_save_route_notes() {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') { die("Invalid Request"); }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $routeId = intval($payload['route_id'] ?? 0);
         $notes = $payload['notes'] ?? '';
@@ -2796,6 +2923,7 @@ class RepTrackingController extends Controller {
             exit;
         }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
         $invoiceId = intval($payload['invoice_id'] ?? 0);
         if ($invoiceId <= 0) {
@@ -2860,6 +2988,7 @@ class RepTrackingController extends Controller {
         }
 
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
 
         $userId = isset($_POST['user_id']) ? intval($_POST['user_id']) : 0;
         $routeName = isset($_POST['route_name']) ? trim($_POST['route_name']) : '';
@@ -3002,12 +3131,7 @@ class RepTrackingController extends Controller {
         unset($_SESSION[$lockoutKey]);
 
         // Verify Delete Permission
-        if (isset($_SESSION['role']) && strtolower($_SESSION['role']) !== 'admin') {
-            $perms = $_SESSION['permissions'] ?? [];
-            if (!($perms['sales']['can_delete'] ?? false)) {
-                $errorResponse("Access denied: You do not have permission to delete daily routes.");
-            }
-        }
+        $this->checkPermission('reptracking', 'delete');
 
         try {
             $userId = $_SESSION['user_id'] ?? 1;
@@ -3080,7 +3204,7 @@ class RepTrackingController extends Controller {
             exit;
         }
         $this->validateCsrf();
-        $this->checkPermission('rep_tracking', 'edit');
+        $this->checkPermission('reptracking', 'create_edit');
 
         $input = file_get_contents('php://input');
         $payload = json_decode($input, true);
@@ -3108,7 +3232,7 @@ class RepTrackingController extends Controller {
             exit;
         }
         $this->validateCsrf();
-        $this->checkPermission('rep_tracking', 'edit');
+        $this->checkPermission('reptracking', 'create_edit');
 
         $userId = $_SESSION['user_id'];
         $expenseService = new RouteExpenseService();
@@ -3147,6 +3271,7 @@ class RepTrackingController extends Controller {
             exit;
         }
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
 
         $payload = json_decode(file_get_contents('php://input'), true);
         $routeId = intval($payload['route_id'] ?? 0);
@@ -3160,10 +3285,12 @@ class RepTrackingController extends Controller {
             exit;
         }
 
+        $db = new Database();
         try {
-            // Generate unique Market Return Note Number
-            $db = new Database();
-            $db->query("SELECT id FROM credit_notes ORDER BY id DESC LIMIT 1");
+            $db->beginTransaction();
+
+            // Generate unique Market Return Note Number under row lock
+            $db->query("SELECT id FROM credit_notes ORDER BY id DESC LIMIT 1 FOR UPDATE");
             $lastRow = $db->single();
             $nextId = $lastRow ? ($lastRow->id + 1) : 1;
             $mrnNumber = "MRN-" . str_pad((string)$nextId, 5, '0', STR_PAD_LEFT);
@@ -3206,10 +3333,12 @@ class RepTrackingController extends Controller {
 
             header('Content-Type: application/json');
             if ($cnId) {
-                // Settle customer invoices via FIFO credit settlement
+                // Settle customer invoices via FIFO credit settlement inside the same atomic transaction
                 require_once dirname(__DIR__) . '/Models/Payment.php';
                 $paymentModel = new Payment();
                 $paymentModel->settleCustomerInvoicesWithCreditNonTransactional($customerId, $_SESSION['user_id'] ?? 1);
+
+                $db->commit();
 
                 echo json_encode([
                     'status' => 'success',
@@ -3218,6 +3347,9 @@ class RepTrackingController extends Controller {
                     'return_note_number' => $mrnNumber
                 ]);
             } else {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
                 echo json_encode([
                     'status' => 'error',
                     'message' => 'Failed to issue Market Return note. Review accounting configurations.'
@@ -3225,6 +3357,9 @@ class RepTrackingController extends Controller {
             }
             exit;
         } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
             header('Content-Type: application/json');
             echo json_encode(['status' => 'error', 'message' => 'Exception: ' . $e->getMessage()]);
             exit;
@@ -3242,6 +3377,7 @@ class RepTrackingController extends Controller {
         }
 
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
 
         $routeId = intval($payload['route_id'] ?? 0);
@@ -3359,12 +3495,16 @@ class RepTrackingController extends Controller {
 
             $cleanNotes = !empty($notes) ? $notes : ("Payment for credit bill " . $inv->invoice_number . ($reference !== '' ? " (" . $reference . ")" : ""));
 
-            // 3. Save as DRAFT in pending_collections only (do NOT post to GL, do NOT post to customer_payments yet)
-            // Check if draft payment already exists for this invoice on this route
-            $db->query("SELECT id FROM pending_collections WHERE route_id = :rid AND invoice_id = :iid AND status = 'Pending' LIMIT 1");
-            $db->bind(':rid', $routeId);
-            $db->bind(':iid', $invoiceId);
-            $existingDraft = $db->single();
+            // 3. Save as DRAFT in pending_collections only (allow multiple partial payment drafts unless draft_id is explicitly updated)
+            $draftId = intval($payload['draft_id'] ?? 0);
+            $existingDraft = null;
+            if ($draftId > 0) {
+                $db->query("SELECT id FROM pending_collections WHERE id = :did AND route_id = :rid AND invoice_id = :iid AND status = 'Pending' LIMIT 1");
+                $db->bind(':did', $draftId);
+                $db->bind(':rid', $routeId);
+                $db->bind(':iid', $invoiceId);
+                $existingDraft = $db->single();
+            }
 
             if ($existingDraft) {
                 $collId = intval($existingDraft->id);
@@ -3452,6 +3592,7 @@ class RepTrackingController extends Controller {
         }
 
         $this->validateCsrf();
+        $this->checkPermission('reptracking', 'create_edit');
         $payload = json_decode(file_get_contents('php://input'), true);
 
         $routeId = intval($payload['route_id'] ?? 0);
@@ -3490,6 +3631,7 @@ class RepTrackingController extends Controller {
     }
 
     public function print_market_return($id = null) {
+        $this->checkPermission('reptracking', 'view');
         if (!$id) {
             die("Market Return ID is required.");
         }

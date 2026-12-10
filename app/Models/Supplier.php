@@ -41,10 +41,14 @@ class Supplier {
                     FROM transactions t
                     JOIN journal_entries je ON t.journal_entry_id = je.id
                     JOIN chart_of_accounts coa ON t.account_id = coa.id
+                    LEFT JOIN supplier_payments sp ON sp.journal_entry_id = je.id
                     WHERE (COALESCE(t.entity_type, je.entity_type) IN ('Vendor', 'Supplier')) 
                       AND (COALESCE(t.entity_id, je.entity_id) = v.id) 
                       AND je.status = 'Posted' 
-                      AND coa.account_code = '2000') as total_je_balance
+                      AND coa.account_code = '2000'
+                      AND sp.id IS NULL
+                      AND je.reference NOT LIKE 'GRN-%'
+                      AND je.reference NOT LIKE 'PO-%') as total_je_balance
             FROM vendors v
         ";
         if ($activeOnly) {
@@ -161,6 +165,30 @@ class Supplier {
             }
         }
         return $result;
+    }
+
+    /**
+     * Explicitly toggle or set active/inactive status for a supplier/vendor.
+     * @param int $id
+     * @param string|null $status
+     * @return string|false
+     */
+    public function toggleStatus($id, $status = null) {
+        $id = intval($id);
+        if ($status !== null) {
+            $newStatus = (strtolower($status) === 'active' || $status === '1' || $status === 1) ? 'Active' : 'Inactive';
+        } else {
+            $current = $this->getSupplierById($id);
+            if (!$current) return false;
+            $newStatus = ($current->status === 'Active') ? 'Inactive' : 'Active';
+        }
+        $this->db->query("UPDATE vendors SET status = :status WHERE id = :id");
+        $this->db->bind(':status', $newStatus);
+        $this->db->bind(':id', $id);
+        if ($this->db->execute()) {
+            return $newStatus;
+        }
+        return false;
     }
 
     public function syncOpeningBalanceAccounting($supplierId, $amount, $date, $userId) {
@@ -308,10 +336,14 @@ class Supplier {
             FROM transactions t
             JOIN journal_entries je ON t.journal_entry_id = je.id
             JOIN chart_of_accounts coa ON t.account_id = coa.id
+            LEFT JOIN supplier_payments sp ON sp.journal_entry_id = je.id
             WHERE (COALESCE(t.entity_type, je.entity_type) IN ('Vendor', 'Supplier')) 
               AND (COALESCE(t.entity_id, je.entity_id) = :id) 
               AND je.status = 'Posted' 
               AND coa.account_code = '2000'
+              AND sp.id IS NULL
+              AND je.reference NOT LIKE 'GRN-%'
+              AND je.reference NOT LIKE 'PO-%'
         ");
         $this->db->bind(':id', $id);
         $je = $this->db->single();

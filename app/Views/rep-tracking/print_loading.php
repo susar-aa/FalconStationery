@@ -39,7 +39,7 @@
         }
         .meta-grid {
             display: grid;
-            grid-template-columns: 1.2fr 0.8fr;
+            grid-template-columns: 0.9fr 1.1fr;
             gap: 10px;
             margin-top: 5px;
         }
@@ -146,7 +146,21 @@
                     $printableItems[] = $item;
                 }
             }
-            $totalRouteDisplayValue = $printableTotalValue > 0 ? $printableTotalValue : floatval($data['route']->total_sales ?? 0);
+
+            // Calculate Net Invoiced Route Value from customer bills
+            $netBilledValue = 0.0;
+            if (!empty($data['bills'])) {
+                foreach ($data['bills'] as $bill) {
+                    if (isset($bill->status) && in_array($bill->status, ['Voided', 'Cancelled'])) continue;
+                    $netBilledValue += floatval($bill->true_grand_total ?? $bill->grand_total ?? 0);
+                }
+            }
+            if ($netBilledValue <= 0.0) {
+                $netBilledValue = floatval($data['route']->actual_total_sales ?? $data['route']->rep_total_sales ?? $data['route']->total_sales ?? 0);
+            }
+
+            $grossStockValue = $printableTotalValue > 0 ? $printableTotalValue : $netBilledValue;
+            $discountDifference = max(0.0, round($grossStockValue - $netBilledValue, 2));
             ?>
             <div class="header-section">
                 <h1>Route Loading Sheet</h1>
@@ -156,16 +170,28 @@
                         <p><strong>Assigned Rep:</strong> <?= htmlspecialchars($data['route']->first_name . ' ' . $data['route']->last_name) ?></p>
                         <p><strong>Printed On:</strong> <?= date('Y-m-d g:i A') ?></p>
                     </div>
-                    <div class="stats-summary">
-                        <div class="stat-item">
-                            <span>Active Bills</span>
-                            <strong><?= $data['route']->bill_count ?></strong>
+                    <div class="stats-summary" style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; gap: 8px;">
+                        <div class="stat-item" style="text-align: center;">
+                            <span style="font-size: 9.5px; text-transform: uppercase; color: #555; font-weight: bold; display: block;">Active Bills</span>
+                            <strong style="font-size: 15px; font-family: monospace; color: #000;"><?= $data['route']->bill_count ?></strong>
                         </div>
-                        <div style="width: 1px; height: 20px; background: #ccc;"></div>
-                        <div class="stat-item">
-                            <span>Total Route Value</span>
-                            <strong>Rs. <?= number_format($totalRouteDisplayValue, 2) ?></strong>
+                        <div style="width: 1px; height: 24px; background: #ccc;"></div>
+                        <div class="stat-item" style="text-align: right;">
+                            <span style="font-size: 9.5px; text-transform: uppercase; color: #555; font-weight: bold; display: block;">Gross Stock Value</span>
+                            <strong style="font-size: 13.5px; font-family: monospace; color: #334155;">Rs. <?= number_format($grossStockValue, 2) ?></strong>
                         </div>
+                        <?php if ($discountDifference > 0.009): ?>
+                        <div style="width: 1px; height: 24px; background: #ccc;"></div>
+                        <div class="stat-item" style="text-align: right;">
+                            <span style="font-size: 9.5px; text-transform: uppercase; color: #b45309; font-weight: bold; display: block;">Discounts</span>
+                            <strong style="font-size: 13px; font-family: monospace; color: #b45309;">-Rs. <?= number_format($discountDifference, 2) ?></strong>
+                        </div>
+                        <div style="width: 1px; height: 24px; background: #ccc;"></div>
+                        <div class="stat-item" style="text-align: right;">
+                            <span style="font-size: 9.5px; text-transform: uppercase; color: #166534; font-weight: bold; display: block;">Net Route Value</span>
+                            <strong style="font-size: 14.5px; font-family: monospace; color: #15803d; font-weight: 800;">Rs. <?= number_format($netBilledValue, 2) ?></strong>
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>
@@ -205,6 +231,25 @@
                         <?php endforeach; ?>
                     <?php endif; ?>
                 </tbody>
+                <tfoot>
+                    <tr style="background-color: #f8fafc; font-weight: bold; border-top: 2px solid #000;">
+                        <td colspan="4" style="text-align: right; text-transform: uppercase; padding: 6px 8px; font-size: 11px;">Gross Stock Value (Items Total):</td>
+                        <td style="text-align: right; font-family: monospace; font-size: 13px; font-weight: bold; padding: 6px 8px;">Rs. <?= number_format($grossStockValue, 2) ?></td>
+                        <td></td>
+                    </tr>
+                    <?php if ($discountDifference > 0.009): ?>
+                    <tr style="background-color: #fff; font-weight: 500;">
+                        <td colspan="4" style="text-align: right; text-transform: uppercase; color: #b45309; padding: 4px 8px; font-size: 10.5px;">Less: Customer / Invoice Discounts:</td>
+                        <td style="text-align: right; font-family: monospace; font-size: 12.5px; color: #b45309; font-weight: bold; padding: 4px 8px;">- Rs. <?= number_format($discountDifference, 2) ?></td>
+                        <td></td>
+                    </tr>
+                    <tr style="background-color: #eaeaea; font-weight: bold; border-top: 1px solid #000;">
+                        <td colspan="4" style="text-align: right; text-transform: uppercase; padding: 6px 8px; font-size: 11px;">Net Invoiced Route Value (Rep Accountable):</td>
+                        <td style="text-align: right; font-family: monospace; font-size: 13.5px; font-weight: 800; color: #0f172a; padding: 6px 8px;">Rs. <?= number_format($netBilledValue, 2) ?></td>
+                        <td></td>
+                    </tr>
+                    <?php endif; ?>
+                </tfoot>
             </table>
 
             <!-- Route Variance Summary Box -->

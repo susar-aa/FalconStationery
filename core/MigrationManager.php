@@ -1338,7 +1338,7 @@ class MigrationManager {
             'repair_cancelled_invoices_status_and_gl' => function(PDO $dbh) {
                 try {
                     $dbh->exec("UPDATE invoices SET status = 'Cancelled', stock_status = 'returned' WHERE delivery_status = 'Cancelled'");
-                    $dbh->exec("UPDATE invoice_items ii JOIN invoices i ON ii.invoice_id = i.id SET ii.quantity = 0, ii.total = 0 WHERE i.delivery_status = 'Cancelled' OR i.status = 'Cancelled'");
+                    // Rule 5.1: Never zero out historical invoice_items quantities or totals on cancellation
                     $dbh->exec("UPDATE journal_entries je JOIN invoices i ON i.journal_entry_id = je.id SET je.status = 'Voided' WHERE i.delivery_status = 'Cancelled' OR i.status = 'Cancelled'");
                 } catch (Exception $e) {}
                 return true;

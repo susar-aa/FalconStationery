@@ -1160,8 +1160,16 @@ class Delivery {
                     }
                 }
 
-                // Ensure AR debit transaction reflects true grand total
-                $this->db->query("SELECT id, account_id, debit FROM transactions WHERE journal_entry_id = :jid AND debit > 0 LIMIT 1");
+                // Ensure AR debit transaction reflects true grand total, and adjust primary Revenue credit by exact same delta so Debits == Credits
+                $this->db->query("
+                    SELECT t.id, t.account_id, t.debit
+                    FROM transactions t
+                    JOIN chart_of_accounts c ON t.account_id = c.id
+                    WHERE t.journal_entry_id = :jid AND t.debit > 0
+                      AND c.account_code NOT IN ('4050', '5000')
+                    ORDER BY (c.account_code = '1200') DESC, t.debit DESC
+                    LIMIT 1
+                ");
                 $this->db->bind(':jid', $jeId);
                 $arTx = $this->db->single();
                 if ($arTx && $grandTotal > 0 && abs(floatval($arTx->debit) - $grandTotal) > 0.01) {
@@ -1171,19 +1179,27 @@ class Delivery {
                     $this->db->bind(':tid', $arTx->id);
                     $this->db->execute();
                     $this->db->updateAccountBalance(intval($arTx->account_id), $diff, 0);
-                }
 
-                // Ensure Revenue credit transaction reflects true grand total
-                $this->db->query("SELECT id, account_id, credit FROM transactions WHERE journal_entry_id = :jid AND credit > 0 LIMIT 1");
-                $this->db->bind(':jid', $jeId);
-                $revTx = $this->db->single();
-                if ($revTx && $grandTotal > 0 && abs(floatval($revTx->credit) - $grandTotal) > 0.01) {
-                    $diff = $grandTotal - floatval($revTx->credit);
-                    $this->db->query("UPDATE transactions SET credit = :amt WHERE id = :tid");
-                    $this->db->bind(':amt', $grandTotal);
-                    $this->db->bind(':tid', $revTx->id);
-                    $this->db->execute();
-                    $this->db->updateAccountBalance(intval($revTx->account_id), 0, $diff);
+                    // Apply exact same delta to primary Revenue credit row to preserve double-entry balance
+                    $this->db->query("
+                        SELECT t.id, t.account_id, t.credit
+                        FROM transactions t
+                        JOIN chart_of_accounts c ON t.account_id = c.id
+                        WHERE t.journal_entry_id = :jid AND t.credit > 0
+                          AND c.account_code NOT IN ('2110', '1300')
+                        ORDER BY (c.account_code = '4000') DESC, t.credit DESC
+                        LIMIT 1
+                    ");
+                    $this->db->bind(':jid', $jeId);
+                    $revTx = $this->db->single();
+                    if ($revTx) {
+                        $newRevCredit = max(0.0, floatval($revTx->credit) + $diff);
+                        $this->db->query("UPDATE transactions SET credit = :amt WHERE id = :tid");
+                        $this->db->bind(':amt', $newRevCredit);
+                        $this->db->bind(':tid', $revTx->id);
+                        $this->db->execute();
+                        $this->db->updateAccountBalance(intval($revTx->account_id), 0, $diff);
+                    }
                 }
 
                 $this->db->query("UPDATE invoices SET stock_status = 'deducted' WHERE id = :iid");

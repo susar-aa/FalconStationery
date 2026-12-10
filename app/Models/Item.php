@@ -214,6 +214,12 @@ class Item {
             $params[':category_id'] = intval($filters['category_id']);
         }
 
+        if (!empty($filters['supplier_id'])) {
+            $whereClauses[] = "(i.vendor_id = :supplier_id OR EXISTS (SELECT 1 FROM item_suppliers isup_filter WHERE isup_filter.item_id = i.id AND isup_filter.supplier_id = :supplier_id_sub))";
+            $params[':supplier_id'] = intval($filters['supplier_id']);
+            $params[':supplier_id_sub'] = intval($filters['supplier_id']);
+        }
+
         if (isset($filters['status']) && $filters['status'] !== '') {
             $whereClauses[] = "i.status = :status";
             $params[':status'] = $filters['status'];
@@ -240,6 +246,7 @@ class Item {
 
         $this->db->query("SELECT i.*, 
                           cat.name AS category_name,
+                          COALESCE(v.name, (SELECT v2.name FROM item_suppliers isup JOIN vendors v2 ON isup.supplier_id = v2.id WHERE isup.item_id = i.id ORDER BY isup.is_primary DESC, isup.id ASC LIMIT 1)) AS supplier_name,
                           i.{$priceCol} AS selling_price, 
                           i.{$wholesalePriceCol} AS wholesale_price, 
                           i.{$itemCodeCol} AS item_code, 
@@ -247,6 +254,7 @@ class Item {
                           i.{$descCol} AS description 
                           FROM items i 
                           LEFT JOIN item_categories cat ON i.category_id = cat.id
+                          LEFT JOIN vendors v ON i.vendor_id = v.id
                           $whereSql 
                           ORDER BY i.{$orderByCol} 
                           LIMIT :limit OFFSET :offset");
@@ -306,6 +314,43 @@ class Item {
             'low_stock_count' => 0,
             'out_of_stock_count' => 0
         ];
+    }
+
+    /**
+     * Batch fetch variation options for a list of item IDs in a single query.
+     * Prevents N+1 database queries on product listing pages.
+     */
+    public function getVariationsForItems(array $itemIds) {
+        if (empty($itemIds)) {
+            return [];
+        }
+        $validIds = array_values(array_filter(array_map('intval', $itemIds)));
+        if (empty($validIds)) {
+            return [];
+        }
+        try {
+            $placeholders = implode(',', array_fill(0, count($validIds), '?'));
+            $this->db->query("
+                SELECT ivo.id, ivo.item_id, ivo.sku, ivo.price, ivo.wholesale_price, ivo.cost, ivo.quantity_on_hand,
+                       v.name as attribute_name, v.name as variation_name, vv.value_name as value_name, vv.id as variation_value_id
+                FROM item_variation_options ivo
+                JOIN variations v ON ivo.variation_id = v.id
+                JOIN variation_values vv ON ivo.variation_value_id = vv.id
+                WHERE ivo.item_id IN ($placeholders)
+                ORDER BY v.name ASC, vv.value_name ASC
+            ");
+            foreach ($validIds as $index => $id) {
+                $this->db->bind($index + 1, $id);
+            }
+            $rows = $this->db->resultSet() ?: [];
+            $grouped = [];
+            foreach ($rows as $row) {
+                $grouped[$row->item_id][] = $row;
+            }
+            return $grouped;
+        } catch (Throwable $e) {
+            return [];
+        }
     }
 
     /**
@@ -1088,11 +1133,18 @@ class Item {
                 $targetStatus = ($cur === 'active') ? 'inactive' : 'active';
             }
 
-            $this->db->query("UPDATE items SET status = :status, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
-            $this->db->bind(':status', $targetStatus);
-            $this->db->bind(':id', $id);
-            return $this->db->execute();
-        } catch (Exception $e) {
+            try {
+                $this->db->query("UPDATE items SET status = :status, updated_at = CURRENT_TIMESTAMP WHERE id = :id");
+                $this->db->bind(':status', $targetStatus);
+                $this->db->bind(':id', $id);
+                return $this->db->execute();
+            } catch (Throwable $e1) {
+                $this->db->query("UPDATE items SET status = :status WHERE id = :id");
+                $this->db->bind(':status', $targetStatus);
+                $this->db->bind(':id', $id);
+                return $this->db->execute();
+            }
+        } catch (Throwable $e) {
             error_log("Error toggling status for item #{$id}: " . $e->getMessage());
             return false;
         }

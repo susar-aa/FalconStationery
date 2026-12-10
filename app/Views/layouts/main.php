@@ -45,6 +45,7 @@ if (!function_exists('hasPermission')) {
     <link rel="manifest" href="<?= APP_URL ?>/manifest.json">
     <meta name="theme-color" content="#0066cc">
     <link rel="apple-touch-icon" href="<?= APP_URL ?>/icon-192.png">
+    <meta name="csrf-token" content="<?= $_SESSION['csrf_token'] ?? '' ?>">
     
     <script>
         if ('serviceWorker' in navigator) {
@@ -56,10 +57,51 @@ if (!function_exists('hasPermission')) {
         }
     </script>
     
-    <!-- Phosphor Icons for a clean, modern look (replacing emojis) -->
+    <!-- Phosphor Icons & FontAwesome 6 for System-Wide ERP Icons -->
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     
     <style>
+        /* ============================================================
+           MANDATORY SYSTEM FONTS — SF PRO DISPLAY
+           ============================================================ */
+        @font-face {
+            font-family: 'SF Pro Display';
+            src: url('<?= APP_URL ?>/assets/fonts/sf_pro_display_regular.ttf') format('truetype'),
+                 url('<?= APP_URL ?>/fonts/sf_pro_display_regular.ttf') format('truetype'),
+                 url('<?= APP_URL ?>/public/assets/fonts/sf_pro_display_regular.ttf') format('truetype');
+            font-weight: 400;
+            font-style: normal;
+            font-display: swap;
+        }
+        @font-face {
+            font-family: 'SF Pro Display';
+            src: url('<?= APP_URL ?>/assets/fonts/sf_pro_display_medium.ttf') format('truetype'),
+                 url('<?= APP_URL ?>/fonts/sf_pro_display_medium.ttf') format('truetype'),
+                 url('<?= APP_URL ?>/public/assets/fonts/sf_pro_display_medium.ttf') format('truetype');
+            font-weight: 500;
+            font-style: normal;
+            font-display: swap;
+        }
+        @font-face {
+            font-family: 'SF Pro Display';
+            src: url('<?= APP_URL ?>/assets/fonts/sf_pro_display_semibold.ttf') format('truetype'),
+                 url('<?= APP_URL ?>/fonts/sf_pro_display_semibold.ttf') format('truetype'),
+                 url('<?= APP_URL ?>/public/assets/fonts/sf_pro_display_semibold.ttf') format('truetype');
+            font-weight: 600;
+            font-style: normal;
+            font-display: swap;
+        }
+        @font-face {
+            font-family: 'SF Pro Display';
+            src: url('<?= APP_URL ?>/assets/fonts/sf_pro_display_bold.ttf') format('truetype'),
+                 url('<?= APP_URL ?>/fonts/sf_pro_display_bold.ttf') format('truetype'),
+                 url('<?= APP_URL ?>/public/assets/fonts/sf_pro_display_bold.ttf') format('truetype');
+            font-weight: 700;
+            font-style: normal;
+            font-display: swap;
+        }
+
         :root {
             /* Glassmorphism Core Variables */
             --glass-bg: rgba(255, 255, 255, 0.72);
@@ -120,8 +162,11 @@ if (!function_exists('hasPermission')) {
             box-sizing: border-box;
         }
         
+        body, button, input, select, textarea {
+            font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
         body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
             background-color: var(--bg-color);
             background-image: 
                 radial-gradient(ellipse at 10% 20%, rgba(79, 70, 229, 0.06) 0%, transparent 50%),
@@ -131,6 +176,71 @@ if (!function_exists('hasPermission')) {
             flex-direction: column;
             height: 100vh;
             overflow: hidden;
+        }
+
+        /* Mandatory Zebra Striping across all Data Tables, Modals, Ledgers & Nested Lists */
+        table.erp-table tbody tr:nth-child(even),
+        table.data-table tbody tr:nth-child(even),
+        table.cust-table tbody tr:nth-child(even),
+        table.table-custom tbody tr:nth-child(even),
+        table.table-apple tbody tr:nth-child(even),
+        table.ledger-table tbody tr:nth-child(even),
+        table.allocations-table tbody tr:nth-child(even),
+        .table tbody tr:nth-child(even),
+        .modal-body table tbody tr:nth-child(even),
+        .sf-modal table tbody tr:nth-child(even),
+        .tab-content table tbody tr:nth-child(even) {
+            background-color: rgba(241, 245, 249, 0.65) !important;
+        }
+        table.erp-table tbody tr:nth-child(odd),
+        table.data-table tbody tr:nth-child(odd),
+        table.cust-table tbody tr:nth-child(odd),
+        table.table-custom tbody tr:nth-child(odd),
+        table.table-apple tbody tr:nth-child(odd),
+        table.ledger-table tbody tr:nth-child(odd),
+        table.allocations-table tbody tr:nth-child(odd),
+        .table tbody tr:nth-child(odd),
+        .modal-body table tbody tr:nth-child(odd),
+        .sf-modal table tbody tr:nth-child(odd),
+        .tab-content table tbody tr:nth-child(odd) {
+            background-color: var(--erp-card-bg, #ffffff) !important;
+        }
+        table.erp-table tbody tr:hover,
+        table.data-table tbody tr:hover,
+        table.cust-table tbody tr:hover,
+        table.table-custom tbody tr:hover,
+        table.table-apple tbody tr:hover,
+        table.ledger-table tbody tr:hover,
+        .modal-body table tbody tr:hover,
+        .sf-modal table tbody tr:hover,
+        .tab-content table tbody tr:hover {
+            background-color: rgba(226, 232, 240, 0.5) !important;
+        }
+        @media (prefers-color-scheme: dark) {
+            table.erp-table tbody tr:nth-child(even),
+            table.data-table tbody tr:nth-child(even),
+            table.cust-table tbody tr:nth-child(even),
+            table.table-custom tbody tr:nth-child(even),
+            table.table-apple tbody tr:nth-child(even),
+            table.ledger-table tbody tr:nth-child(even),
+            .table tbody tr:nth-child(even),
+            .modal-body table tbody tr:nth-child(even),
+            .sf-modal table tbody tr:nth-child(even),
+            .tab-content table tbody tr:nth-child(even) {
+                background-color: rgba(255, 255, 255, 0.03) !important;
+            }
+            table.erp-table tbody tr:nth-child(odd),
+            table.data-table tbody tr:nth-child(odd),
+            table.cust-table tbody tr:nth-child(odd),
+            table.table-custom tbody tr:nth-child(odd),
+            table.table-apple tbody tr:nth-child(odd),
+            table.ledger-table tbody tr:nth-child(odd),
+            .table tbody tr:nth-child(odd),
+            .modal-body table tbody tr:nth-child(odd),
+            .sf-modal table tbody tr:nth-child(odd),
+            .tab-content table tbody tr:nth-child(odd) {
+                background-color: var(--card-bg, #111827) !important;
+            }
         }
 
         /* --- GLASSMORPHISM FLOATING NAV BAR (Redesigned) --- */
@@ -588,6 +698,33 @@ if (!function_exists('hasPermission')) {
             padding: 28px 32px;
             padding-bottom: 80px;
             overflow-y: auto;
+        }
+
+        /* --- ERP VIEWPORT-LOCKED MODULE STANDARDS (Zero Page Scroll) --- */
+        body.erp-locked,
+        body:has(.erp-viewport-view) {
+            height: 100vh !important;
+            overflow: hidden !important;
+        }
+
+        body.erp-locked .app-container,
+        body:has(.erp-viewport-view) .app-container {
+            margin-top: 70px !important;
+            height: calc(100vh - 70px) !important;
+            overflow: hidden !important;
+            display: flex !important;
+            flex-direction: column !important;
+        }
+
+        body.erp-locked .main-content,
+        body:has(.erp-viewport-view) .main-content {
+            padding: 8px 16px 8px 16px !important;
+            overflow: hidden !important;
+            display: flex !important;
+            flex-direction: column !important;
+            height: 100% !important;
+            min-height: 0 !important;
+            flex: 1 !important;
         }
         
         /* Glass Card Component */
